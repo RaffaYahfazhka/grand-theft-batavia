@@ -1896,7 +1896,7 @@ if (ctx.PARCEL_STORE && ctx.MODB && ctx.MODB.length) {
     if ((!b2 || b2.sd > cr * 0.45 || (b2.sd > 0 && b2.h < trunkTop)) && !(_riPush && _riPush.isOnGroundCarriageway(nx, nz, 0.55)) && !(src !== 0 && _inProtectedApron(nx, nz))) { t[0] = nx; t[1] = nz; moved++; keep.push(t); continue; }
     if (src === 3 || b.sd < 0.3) { dropped++; continue; } // inferensi / batang terjepit: buang
     const f = Math.max(0.5, b.sd / (cr * 0.55)); if (f < 0.55) { dropped++; continue; } t[4] = f; shrunk++; keep.push(t); }
-  TREES.length = 0; TREES.push(...keep);
+  TREES.length = 0; for (let i = 0; i < keep.length; i++) TREES.push(keep[i]);
   /* Kompleks Istana Kepresidenan: bebaskan koridor pandang depan Istana Merdeka (Lapangan Upacara 17 Agustus & tiang bendera),
      Halaman Tengah, pelataran Masjid Baiturrahim, & pelataran Istana Negara dari pohon liar yang menghalangi fasad; lalu tanam Palem Raja simetris mengapit halaman */
   { const clrIst = (x, z) =>
@@ -2000,7 +2000,8 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
     }
     keep.push(t);
   }
-  TREES.length = 0; TREES.push(...keep); Object.assign(window.__treeClear, { railDrop, roadMove, hwClamped, kept: keep.length });
+  TREES.length = 0; for (let i = 0; i < keep.length; i++) TREES.push(keep[i]);
+  Object.assign(window.__treeClear, { railDrop, roadMove, hwClamped, kept: keep.length });
   /* Audit sensus vegetasi & indeks keragaman Shannon (16 spesies) untuk verifikasi anti-gundul & anti-monokultur Jaksel */
   {
     const jsSp = new Array(16).fill(0);
@@ -2624,7 +2625,7 @@ const WIDE_HIGHWAY_BAN_SP = new Set([0, 1, 6, 7, 10, 14]);
         clean.push(t);
       }
     }
-    TREES.length = 0; TREES.push(...clean);
+    TREES.length = 0; for (let i = 0; i < clean.length; i++) TREES.push(clean[i]);
     Object.assign(window.__treeClear, { finalDrop, finalPush, finalDownshift, kept: clean.length });
   }
 }
@@ -2693,7 +2694,7 @@ if (window.__treeClear) Object.assign(window.__treeClear, { groundWalkDrop, foun
     keptSpaced.push(t);
   }
   TREES.length = 0;
-  TREES.push(...keptSpaced);
+  for (let i = 0; i < keptSpaced.length; i++) TREES.push(keptSpaced[i]);
   if (window.__treeClear) Object.assign(window.__treeClear, { spacingDrop, kept: TREES.length });
 }
 /* ================================================================

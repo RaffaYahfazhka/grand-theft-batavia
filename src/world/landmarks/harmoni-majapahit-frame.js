@@ -227,7 +227,7 @@ export function initMajapahitFrame(ctx){
     for(let z=-1577,i=0;z<-1472;z+=2.5,i++){
       if([-1556,-1495].some(y=>Math.abs(y-z)<2.7))continue;
       const ends=[z-1.25,z+1.25];
-      const row=[...ends.map(y=>[bankX(y)+9.95,y]),...ends.toReversed().map(y=>[bankX(y)+12.34,y])];
+      const row=[...ends.map(y=>[bankX(y)+9.95,y]),...ends.slice().reverse().map(y=>[bankX(y)+12.34,y])];
       if(!suitable([...row,[bankX(z)+11.1,z]]))continue;
       base.push([i%7===3?soil:turf,row]);
     }

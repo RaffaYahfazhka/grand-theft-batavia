@@ -1,0 +1,548 @@
+/* src/gta/gta-hud.css — Grand Theft Batavia GTA-Only HUD + Minimap Radar + Fullscreen Map */
+
+/* Hide JakSim diorama chrome in GTA mode */
+body.gta-mode #top,
+body.gta-mode #dock,
+body.gta-mode #labels,
+body.gta-mode #tip,
+body.gta-mode #mini {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+#gta-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  display: none;
+  font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif;
+  color: #f8fafc;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.gta-mode #gta-hud {
+  display: block;
+}
+
+/* Top sleek command bar */
+.gta-topbar {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+
+.gta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  font: 600 12.5px/1 'Instrument Sans', system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.gta-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.gta-btn.active {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.5);
+  color: #fde047;
+}
+.gta-btn.accent {
+  background: rgba(201, 242, 59, 0.14);
+  border-color: rgba(201, 242, 59, 0.42);
+  color: #d9f99d;
+}
+.gta-btn kbd {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.11);
+  color: #94a3b8;
+  font: 600 10px/1 'JetBrains Mono', ui-monospace, monospace;
+}
+.gta-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.12);
+  flex: none;
+}
+
+/* Popover panels (Garage + Radio) */
+.gta-popover {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(72vh, 520px);
+  overflow-y: auto;
+  pointer-events: auto;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(13, 16, 22, 0.93);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6);
+  display: none;
+}
+.gta-popover.open {
+  display: block;
+}
+.gta-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.gta-pop-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #f8fafc;
+}
+.gta-pop-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.gta-pop-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.gta-garage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.gta-veh-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f1f5f9;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.gta-veh-card:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+.gta-veh-card.active {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.72);
+}
+.gta-veh-card .v-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+.gta-veh-card .v-meta {
+  font-size: 11px;
+  color: #94a3b8;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.gta-section-lbl {
+  margin: 14px 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+.gta-tp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gta-tp-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gta-tp-btn:hover {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.gta-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gta-radio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f1f5f9;
+  cursor: pointer;
+  text-align: left;
+}
+.gta-radio-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.gta-radio-row.active {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+.gta-radio-status {
+  font-size: 12px;
+  color: #facc15;
+  margin-bottom: 10px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Fullscreen Interactive Jakarta Map Modal (M) */
+.gta-map-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(7, 10, 14, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+  display: none;
+  flex-direction: column;
+  padding: 18px;
+  gap: 12px;
+}
+.gta-map-modal.open {
+  display: flex;
+}
+.gta-map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gta-map-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.gta-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gta-map-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #11151b;
+}
+#gta-full-map-cv {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.gta-map-tip {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 12px;
+  color: #cbd5e1;
+  pointer-events: none;
+}
+
+/* Bottom-left Minimap Radar + GPS Banner + Jakarta Street Sign */
+.gta-loc-card {
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 244px;
+}
+.gta-nav-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  backdrop-filter: blur(12px);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+}
+.gta-nav-pill[hidden] {
+  display: none;
+}
+.gta-nav-cancel {
+  border: none;
+  background: rgba(0, 0, 0, 0.3);
+  color: #fef08a;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 11px;
+  flex: none;
+}
+.gta-minimap-wrap {
+  position: relative;
+  width: 244px;
+  height: 146px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: #12161c;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52);
+  cursor: pointer;
+}
+#gta-minimap-cv {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.gta-minimap-key {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #e2e8f0;
+  font: 700 10px/1 'JetBrains Mono', ui-monospace, monospace;
+}
+.gta-street-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(16, 108, 58, 0.94), rgba(10, 82, 44, 0.94));
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gta-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(12px);
+  font: 600 11px/1 'JetBrains Mono', ui-monospace, monospace;
+  color: #cbd5e1;
+}
+.gta-meta-pill .wib {
+  color: #facc15;
+}
+
+/* Bottom-center Walk / Drive selector */
+.gta-mode-dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.gta-hint-line {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+.gta-mode-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.gta-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font: 700 13px/1 'Instrument Sans', system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.gta-mode-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.gta-mode-btn.active {
+  background: #facc15;
+  color: #111317;
+}
+.gta-mode-btn kbd {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.18);
+  font: 700 10px/1 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Bottom-right Speedometer + Camera Switcher */
+.gta-speedo-card {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  pointer-events: auto;
+  width: 230px;
+  padding: 13px 15px 11px;
+  border-radius: 16px;
+  background: rgba(12, 14, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+}
+.gta-speedo-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gta-speedo-val-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.gta-speedo-num {
+  font: 700 38px/1 'JetBrains Mono', ui-monospace, monospace;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+.gta-speedo-unit {
+  font: 600 12px/1 'JetBrains Mono', ui-monospace, monospace;
+  color: #94a3b8;
+}
+.gta-rpm-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.gta-rpm-fill {
+  height: 100%;
+  width: 12%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c9f23b, #facc15, #f97316);
+  transition: width 0.06s linear;
+}
+.gta-cam-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+.gta-cam-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font: 600 11.5px/1 'Instrument Sans', system-ui, sans-serif;
+  cursor: pointer;
+}
+.gta-cam-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.gta-cam-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .gta-garage-grid { grid-template-columns: 1fr; }
+  .gta-loc-card { width: 176px; }
+  .gta-minimap-wrap { width: 176px; height: 110px; }
+  .gta-speedo-card { width: 172px; padding: 10px 12px; }
+  .gta-speedo-num { font-size: 28px; }
+  .gta-hint-line { display: none; }
+}

@@ -983,6 +983,7 @@ function toggleWireframe(v = !WIRE.on) {
 window.__toggleWireframe = toggleWireframe;
 window.__toggleClay = toggleGray;
 function applyCamera() {
+  if (ctx.gta?.active && ctx.gta.applyCamera(persp, renderPass, gtao, gtaoMatP, U, REV_Z)) return;
   const c = CAM.cur, vpW = Math.max(1, innerWidth), vpH = Math.max(1, innerHeight), asp = vpW / vpH, H = CFG.frustumH, tgt = _tgtV.set(c.x, 0, c.z), off = offDir(c.yaw);
   /* DYNAMIC SLAB-BOUNDED ORTHO DEPTH TIGHTENING + REVERSE-Z:
      Proyeksikan 8 sudut slab (+ envelope Orrery & bayangan kolong saat overview zoom < 1.0) -> ~2.5x presisi Z ekstra tanpa memotong Matahari/Bulan! */
@@ -1050,6 +1051,7 @@ const MOUSE = { x: -1, y: -1, dirty: false, in: false, gx: 0, gz: 0, push: 0 };
 const ptrs = new Map(); ctx.state.dragMoved = 0; let pinch0 = 0, pinchAng0 = 0, lastPinchMid = null, wasMultiTouch = false, pinchLiftUntil = 0, tapOwner;
 const clearFocusLock = () => { focus.lockF = -1; focus.lockWorld = null; focus.lockY = null; focus.lockTimer = 0; };
 canvas.addEventListener('pointerdown', e => {
+  if (ctx.gta?.active) { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} ctx.gta.onPointerDown(e); return; }
   MOUSE.x = e.clientX; MOUSE.y = e.clientY; MOUSE.in = !ctx.disasterTap; MOUSE.dirty = true; MOUSE.type = e.pointerType;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -1068,6 +1070,7 @@ canvas.addEventListener('pointerdown', e => {
   }
 });
 canvas.addEventListener('pointermove', e => {
+  if (ctx.gta?.active) { ctx.gta.onPointerMove(e); return; }
   MOUSE.x = e.clientX; MOUSE.y = e.clientY; MOUSE.dirty = true; MOUSE.in = !ctx.disasterTap; MOUSE.type = e.pointerType;
   /* Jika user sengaja menggeser kursor cukup jauh setelah klik fokus tilt-shift, lepas kunci klik supaya live hover kembali mengalir mulus */
   if (ptrs.size === 0 && (focus.lockF >= 0 || focus.lockWorld || focus.lockY !== null) && ctx.state.pinnedF < 0 && !_pinnedEntity) {
@@ -1096,6 +1099,7 @@ canvas.addEventListener('pointermove', e => {
   }
 });
 const endPtr = e => {
+  if (ctx.gta?.active) { ctx.gta.onPointerUp(e); return; }
   const was2 = ptrs.size >= 2;
   ptrs.delete(e.pointerId);
   canvas.classList.remove('drag');
@@ -1112,10 +1116,10 @@ const endPtr = e => {
 };
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 canvas.addEventListener('pointerleave', () => { MOUSE.in = false; MOUSE.dirty = true; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), e.clientX, e.clientY); }, { passive: false });
+canvas.addEventListener('wheel', e => { if (ctx.gta?.active) { ctx.gta.onWheel(e); return; } e.preventDefault(); zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), e.clientX, e.clientY); }, { passive: false });
 const rotate = d => { CAM.goal.yaw += d * Math.PI / 2; };
 const _isTxtIn = t => !!(t && ((t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)) || t.tagName === 'TEXTAREA' || t.isContentEditable));
-addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; const k = e.key.toLowerCase(), onRange = e.target && e.target.tagName === 'INPUT' && e.target.type === 'range';
+addEventListener('keydown', e => { if (_isTxtIn(e.target) || ctx.gta?.active) return; const k = e.key.toLowerCase(), onRange = e.target && e.target.tagName === 'INPUT' && e.target.type === 'range';
   if (k === 'q') rotate(-1); else if (k === 'e') rotate(1); else if (k === '+' || k === '=') zoomAt(1.3, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2); else if (k === '-') zoomAt(1 / 1.3, Math.max(1, innerWidth) / 2, Math.max(1, innerHeight) / 2);
   else if (!onRange && k === 'arrowleft') panBy(60, 0); else if (!onRange && k === 'arrowright') panBy(-60, 0); else if (!onRange && k === 'arrowup') panBy(0, 60); else if (!onRange && k === 'arrowdown') panBy(0, -60);
   else if (k === 'p') setProj(CAM.goal.proj ? 0 : 1); else if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'w') { if (e.shiftKey) toggleWind(); else toggleWireframe(); } else if (k === 'a') ctx.state.AO_ON = !ctx.state.AO_ON; else if (!e.ctrlKey && !e.metaKey && !e.altKey && k === 'g') toggleGray(); else if (k === 'escape') unpin(); });
@@ -2208,7 +2212,7 @@ function onClick(sx, sy) {
     safeSet('dio.tilt', focus.tiltEnabled ? '1' : '0');
   });
   scope.trackListener(window, 'keydown', e => {
-    if (_isTxtIn(e.target) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (_isTxtIn(e.target) || ctx.gta?.active || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'h' || e.key === 'H') setHov(!HOVER_ON);
     if (e.key === 'b' || e.key === 'B') tilt.click();
   });
@@ -2585,7 +2589,7 @@ ctx.state.SRC_GOAL = 0;
 $('#lbls').addEventListener('click', e => { ctx.audio?.playUiTick?.('btn'); LABELS_ON = !LABELS_ON; e.currentTarget.setAttribute('aria-pressed', LABELS_ON); });
 const toggleWind = () => { ctx.audio?.playUiTick?.('btn'); if (!ctx.WIND) return; ctx.WIND.on = !ctx.WIND.on; safeSet('dio.wind', ctx.WIND.on ? '1' : '0'); $('#windb').setAttribute('aria-pressed', ctx.WIND.on); }; $('#windb').setAttribute('aria-pressed', String(safeGet('dio.wind') !== '0')); $('#windb').addEventListener('click', toggleWind);
 $('#audiob')?.addEventListener('click', () => ctx.audio?.toggle?.());
-addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 's' || e.key === 'S') ctx.audio?.toggle?.(); });
+addEventListener('keydown', e => { if (_isTxtIn(e.target) || ctx.gta?.active) return; if (e.key === 's' || e.key === 'S') ctx.audio?.toggle?.(); });
 const CEL = { on: false, cur: 0, wipe: 0, dir: 1, t15: 0, loading: false };
 let _celSeq = 0;
 function syncCelUI(on) {
@@ -2632,7 +2636,7 @@ syncCelUI(_initCel);
 if (_initCel) setCel(true, true);
 const toggleCel = () => { const nx = !(CEL.loading ? true : CEL.on); ctx.audio?.playUiTick?.('cel', nx); setCel(nx); };
 $('#celb').addEventListener('click', toggleCel);
-addEventListener('keydown', e => { if (_isTxtIn(e.target)) return; if (e.key === 'c' || e.key === 'C') toggleCel(); });
+addEventListener('keydown', e => { if (_isTxtIn(e.target) || ctx.gta?.active) return; if (e.key === 'c' || e.key === 'C') toggleCel(); });
 if (!REDUCED) {
   const btns = [...document.querySelectorAll('.ui button:not(#schedBtn)')];
   const onDown = (e) => e.currentTarget.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(0.93)' }], { duration: 90, easing: 'cubic-bezier(0.2,0.8,0.2,1)', fill: 'forwards' });

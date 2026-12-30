@@ -1,6 +1,7 @@
 import { createParkingAnchors } from './sim/parked-cars.js';
 import { createRegionActivation } from './world/buildings/architecture-lod.js';
 import { suspendRegion } from './world/landmarks/regional-slices.js';
+import { initGtaMode } from './gta/gta-mode.js';
 import * as THREE from 'three';
 import './styles/main.css';
 
@@ -415,6 +416,7 @@ async function boot() {
   ctx.giantSplitter?.run();
   ctx.coldStore?.scan();
   initDisasters(ctx);
+  initGtaMode(ctx);
   await step('frameLoop', () => initFrameLoop(ctx));
 
   const totalMs = Math.round(performance.now() - _tBoot0);
@@ -959,11 +961,17 @@ async function boot() {
 
 function showBootFailure(err) {
   console.error('[JakSim boot failed]', err);
+  let root = err;
+  while (root?.cause) {
+    root = root.cause;
+    console.error('[JakSim boot root cause]', root);
+  }
   window.__bootGuardFail?.();
   const el = document.getElementById('err');
   if (el) {
     el.style.display = 'block';
-    el.textContent = 'Boot error: ' + (err?.message || String(err)) + (err?.cause ? ' (' + (err.cause?.message || String(err.cause)) + ')' : '');
+    const rootMsg = root && root !== err ? ' -> ' + (root?.message || String(root)) : '';
+    el.textContent = 'Boot error: ' + (err?.message || String(err)) + (err?.cause ? ' (' + (err.cause?.message || String(err.cause)) + rootMsg + ')' : '');
   }
 }
 boot().catch(showBootFailure);
