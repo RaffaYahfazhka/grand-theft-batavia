@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/logo/jaksim-logo.png" alt="JakSim · Jakarta Open-World Urban Simulation Sandbox" width="320" />
+<h1>Grand Theft Batavia</h1>
 
 <p>
   <strong>Jakarta Open-World Urban Simulation Sandbox</strong><br/>
@@ -25,7 +25,7 @@
 
 <br/>
 
-<img src="docs/screenshots/jakarta-sandbox-world-overview.jpg" alt="JakSim sandbox world of Jakarta: persistent, destructible 3D city overview" width="100%"/>
+<img src="docs/screenshots/jakarta-sandbox-world-overview.jpg" alt="Grand Theft Batavia world of Jakarta: persistent, destructible 3D city overview" width="100%"/>
 
 <br/>
 
@@ -44,7 +44,7 @@
 
 > [!NOTE]
 > **Under Active Development & Deployment · Open Source**
-> JakSim is a persistent, agent-based, destructible urban simulation sandbox of Jakarta built on one authoritative world state and evidence-driven world reconstruction. Anyone can fork this repo or submit Pull Requests for landmarks, parcels, procedural kits, simulation systems, or disaster archetypes, either by hand or paired with **Gemini**, **Claude**, **Codex**, or **Devin** via [`AGENTS.md`](AGENTS.md), the [sandbox world contract](docs/jaksim-contract.md), and the [world reconstruction authority](docs/world-reconstruction.md).
+> Grand Theft Batavia is a persistent, agent-based, destructible urban simulation sandbox of Jakarta built on one authoritative world state and evidence-driven world reconstruction. Anyone can fork this repo or submit Pull Requests for landmarks, parcels, procedural kits, simulation systems, or disaster archetypes, either by hand or paired with **Gemini**, **Claude**, **Codex**, or **Devin** via [`AGENTS.md`](AGENTS.md), the [sandbox world contract](docs/jaksim-contract.md), and the [world reconstruction authority](docs/world-reconstruction.md).
 
 <br/>
 
@@ -132,7 +132,7 @@ Driven by a **Unified World Reactivity &amp; Destruction Engine** ([architecture
 
 ## Simulation Architecture
 
-JakSim is built as a custom simulation engine on top of **WebGL2 / Three.js r180** with **one authoritative world state** ([simulation architecture](docs/simulation-architecture.md), [world reactivity](docs/world-reactivity-architecture.md), [reconstruction playbook](docs/reconstruction-playbook.md), [constitution](AGENTS.md)). Three.js, GLSL, animation, and physics act strictly as the visual representation of simulation state.
+Grand Theft Batavia is built as a custom simulation engine on top of **WebGL2 / Three.js r180** with **one authoritative world state** ([simulation architecture](docs/simulation-architecture.md), [world reactivity](docs/world-reactivity-architecture.md), [reconstruction playbook](docs/reconstruction-playbook.md), [constitution](AGENTS.md)). Three.js, GLSL, animation, and physics act strictly as the visual representation of simulation state.
 
 ### Engine &amp; Tech Stack
 
@@ -151,7 +151,7 @@ JakSim is built as a custom simulation engine on top of **WebGL2 / Three.js r180
 *(Note: end-to-end 24-hour citizen causal chains, full-city unified entity registry, and cross-reload save/load recovery are documented as incremental target milestones in [`docs/simulation-architecture.md`](docs/simulation-architecture.md) and [`docs/world-reactivity-architecture.md`](docs/world-reactivity-architecture.md).)*
 
 ### Urban World &amp; Landmarks
-- **OSM Urban Fabric**: `108,369` buildings and `23,173` road segments fused with Overture Maps, Copernicus DEM, and RDTR zoning priors (`world.json.gz`), plus `205` curated brand/civic logos in `public/logos/`.
+- **OSM Urban Fabric**: `108,369` buildings and `23,173` road segments fused with Overture Maps, Copernicus DEM, and RDTR zoning priors (`world.json.gz`), plus `205` original brand/civic logos in `public/logos/`.
 - **Handcrafted Landmarks &amp; Superblocks (`2,833` bespoke buildings)**: Monas, Bundaran HI, Plaza Indonesia &amp; Grand Hyatt, Grand Indonesia, Thamrin Nine (Autograph &amp; Luminary), Sarinah, Istiqlal, Cathedral, Istana Merdeka, Stasiun Tanah Abang Baru (JPM &amp; CC206 depot), Gambir &amp; elevated Juanda, SCBD &amp; Simpang Susun Semanggi, GBK Senayan, Kompleks Parlemen DPR/MPR RI, ITC Kuningan &amp; Mall Ambasador, RSUD Tarakan, Mall Taman Anggrek (curved media skin, lobby &amp; 3D serif sign), Central Park / Podomoro City, Thamrin City &amp; Tol Jakarta-Merak.
 - **Hybrid Jakarta Provenance**: Every tenant and place carries explicit provenance (`verified | named | simulated`); Tier A sites strictly use evidence-backed identities.
 
@@ -166,7 +166,7 @@ JakSim is built as a custom simulation engine on top of **WebGL2 / Three.js r180
 
 For visual changes read the [citywide miniature rendering workflow](docs/jaksim-contract.md#citywide-rendering) and [repeatable benchmark protocol](docs/perf/citywide-rendering.md).
 
-JakSim is **procedural WebGL2-first** (selective `.glb` assets permitted only when procedural fidelity is insufficient) and builds towers, facades, props, vehicles, fluid shaders, and simulation systems in modular ES files across [`src/`](src/). Anyone can extend it rapidly using **Gemini**, **Claude**, **Codex**, or **Devin** with [`AGENTS.md`](AGENTS.md), the [sandbox world contract](docs/jaksim-contract.md), and the [world reconstruction authority](docs/world-reconstruction.md).
+Grand Theft Batavia is **procedural WebGL2-first** (selective `.glb` assets permitted only when procedural fidelity is insufficient) and builds towers, facades, props, vehicles, fluid shaders, and simulation systems in modular ES files across [`src/`](src/). Anyone can extend it rapidly using **Gemini**, **Claude**, **Codex**, or **Devin** with [`AGENTS.md`](AGENTS.md), the [sandbox world contract](docs/jaksim-contract.md), and the [world reconstruction authority](docs/world-reconstruction.md).
 
 <table>
   <thead>
@@ -314,6 +314,14 @@ new disaster / systemic aftermath] incrementally (no from-scratch rewrite).
 
 <br/>
 
+## GTA Mode
+
+Third-person open-world mode on top of the living Jakarta simulation: playable
+hero character, 8 drivable vehicles, seated driver, solid collision, Halte
+access, minimap/GPS, radio and SFX, tuned for 60 FPS at medium graphics.
+
+<br/>
+
 ## Run Locally
 
 Requires Node.js 18+. Install dependencies and launch the Vite dev server:
@@ -359,3 +367,12 @@ npm run e2e:architecture
 <div align="center">
   <sub>Map geometry &amp; building footprints derived from <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors · Open Source Jakarta Urban Simulation Sandbox</sub>
 </div>
+
+## Credits & Licences
+
+- Engine/app: fork of [JakSim](https://github.com/alexandephilia/JakSim), MIT License, Copyright (c) 2026 0xNihilist. Full text in [`LICENSE`](LICENSE), details in [`CREDITS-BATAVIA.md`](CREDITS-BATAVIA.md).
+- Map data © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright). Derivative database remains ODbL.
+- Overture Maps data: CDLA-Permissive-2.0 (majority themes), attribution Overture Maps Foundation.
+- Ground/hardscape textures: ambientCG + Poly Haven CC0. Audio: CC-licensed field recordings, provenance in `public/audio/CREDITS.md`.
+- Brand logos in `public/logos/` are the original brand marks, restored at the project owner's direction; trademarks belong to their respective owners.
+- Three.js MIT, Rapier Apache-2.0/MIT.
