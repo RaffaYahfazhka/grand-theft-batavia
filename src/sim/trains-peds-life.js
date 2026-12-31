@@ -360,7 +360,7 @@ export async function initTrainsPedsLife(ctx) {
       humanSim.resetDisasterStates?.();
     }
 
-    const gtaLeanPed = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1 && !hasDis);
+    const gtaLeanPed = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming) && !hasDis);
     _macroAcc += simDt;
     // Advance bounded route/peak work on pedestrian ticks, not just the 450 ms macro clock.
     if (dt === 0 || _macroAcc >= (gtaLeanPed ? 1.80 : 0.45) || !populationField.ready || !populationField.referencePeak) {

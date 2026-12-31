@@ -437,7 +437,7 @@ function tickBody(rafNow) {
   ctx.state.cam.updateMatrixWorld();
   ctx.disaster.ui.render();
   const stormLive = ENV.wxMode === 3 || (ENV.stormT || 0) > 0.05 || (U.uFlash.value || 0) > 0.005 || (cloudU.uFlash2.value || 0) > 0.005;
-  const gtaSteadySky = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1 && !stormLive && !ctx.state.PLAY);
+  const gtaSteadySky = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming) && !stormLive && !ctx.state.PLAY);
   const skyDirty = !_lastSkyL || stormLive || ctx.state.PLAY || Math.abs(ENV.hour - _lastSkyH) > 1e-5 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= (gtaSteadySky ? 0.85 : 0.10) || (!gtaSteadySky && ctx.state.frame % 6 === 3);
   const skyDt = _lastSkyL ? Math.min(0.25, Math.max(dt, t - _lastSkyT)) : dt;
   const L = skyDirty ? ((_lastSkyT = t, _lastSkyH = ENV.hour, _lastSkyR = ENV.rainT || 0, _lastSkyL = updateSky(skyDt).L)) : _lastSkyL;
@@ -592,7 +592,7 @@ function tickBody(rafNow) {
   // In GTA Medium/Ringan, distance-cull REAL_BLDG visibility beyond horizon far + shadow casters beyond shadowSpan
   // (chunks beyond persp.far are already clipped/fogged out -> cuts hundreds of off-horizon draw/shadow submissions with 0 visual change!)
   {
-    const gtaPerf = (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1) ? ctx.gta.perfPreset : null;
+    const gtaPerf = (ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming)) ? ctx.gta.perfPreset : null;
     const gtaShLean = Boolean(gtaPerf);
     const sx = CAM.cur.x, sz = CAM.cur.z;
     const baseVis = (CEL.cur <= 0.35) && !_inLod2Overview;
@@ -715,7 +715,7 @@ function tickBody(rafNow) {
       lodCache.mods = MODS.length; lodCache.details = LMK_DETAIL.length;
       window.__modKey = undefined;
       let anyShadowVisChanged = false;
-      const gtaPerfM = (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1) ? ctx.gta.perfPreset : null;
+      const gtaPerfM = (ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming)) ? ctx.gta.perfPreset : null;
       const gtaDetMaxR = gtaPerfM?.detailMaxR ? gtaPerfM.detailMaxR : 0;
       const gtaFarMaxR = gtaPerfM?.far ? (gtaPerfM.far + 110) : 0;
       const gtaShMaxR = gtaPerfM?.shadowSpan ? (gtaPerfM.shadowSpan * 0.90) : 0;
@@ -802,7 +802,7 @@ function tickBody(rafNow) {
   else if (z <= 0.80) pedTier = z < 0.55 ? 0 : 1;
   _sim.pedTier = pedTier;
   // The human integrator accepts at most 100 ms. Zoom only affects presentation.
-  const _gtaPerfSim = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+  const _gtaPerfSim = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming));
   const pedStep = _gtaPerfSim ? (1 / 8) : AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20);
   const prevPedStep = _sim.pedStep || pedStep;
   if (Math.abs(pedStep - prevPedStep) > 1e-6) {
@@ -1384,7 +1384,7 @@ function tickBody(rafNow) {
     const _pumpBudget = Math.min(_remB, AQ.cpuLvl >= 2 ? 0.6 : AQ.cpuLvl >= 1 ? 1.1 : 1.6);
     if (_pumpBudget >= 0.35) {
       const _tp0 = performance.now();
-      const _gtaPumpR = (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1 && ctx.gta.perfPreset.far > 0)
+      const _gtaPumpR = (ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming) && ctx.gta.perfPreset.far > 0)
         ? (ctx.gta.perfPreset.far + 260) : (ctx.citywide ? U.uCullR.value : Infinity);
       const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget, _gtaPumpR);
       if (typeof ctx.state._frameStreamBudgetMs === 'number') {

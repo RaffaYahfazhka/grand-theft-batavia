@@ -171,7 +171,7 @@ class WeatherLUTPass extends Pass {
   setSize() {}
   render(renderer) {
     const now = performance.now();
-    const gtaLean = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+    const gtaLean = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming));
     const minInterval = U.uClPtr.value.w >= 0.02 ? 50 : (gtaLean && U.uRainOn.value < 0.01 ? 500 : 125);
     if (U.uWeatherLUT.value && now - this._lastT < minInterval) return;
     const dt = this._initialWet >= 0 ? 0 : Math.max(0,(now-this._lastT)*.001);
@@ -278,7 +278,7 @@ class SpatialGIGridPass extends Pass {
   render(renderer) {
     if (!U.uLUTex.value || !U.uHeightTex.value || !U.uAOTex.value || !U.uLampTex.value) return;
     const now = performance.now();
-    const gtaLean = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+    const gtaLean = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming));
     if (U.uGiOn.value > 0.5 && now - this._lastT < (gtaLean ? 1200 : 240)) return;
     this._lastT = now;
     const oldAC = renderer.autoClear;

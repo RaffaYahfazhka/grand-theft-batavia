@@ -1126,7 +1126,7 @@ export class PlaceStreamer {
     if (!show) return;
 
     const cs = this.cellSize;
-    const gtaLean = Boolean(this.ctx.gta?.active && this.ctx.gta.perfPreset && this.ctx.gta.perfPreset.level <= 1);
+    const gtaLean = Boolean(this.ctx.gta?.active && this.ctx.gta.perfPreset && (this.ctx.gta.perfPreset.level <= 1 || this.ctx.gta.perfPreset.streaming));
     const maxLoadR = this.ctx.CFG && !this.ctx.CFG.mobileLite ? 620 : 440;
     const loadR = gtaLean
       ? Math.min(Math.max(165, cullR * 0.56), maxLoadR)

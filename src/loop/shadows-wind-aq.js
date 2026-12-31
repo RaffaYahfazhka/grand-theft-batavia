@@ -396,7 +396,7 @@ function shadowFrame() {
   if (DYN.init && !ctx.state.__warming && !noCache && !SH._forceImmediate && !SH.localCutDirty
       && SH.sig === SH._renderedSig) {
     const _shElapsed = nowSh - SH._lastShadowRenderMs;
-    const _gtaMed = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+    const _gtaMed = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming));
     if (_gtaMed && !SH.needStatic && _shElapsed < 2000) return;
     if (_shElapsed < 750 && isCamMovingForShadow()) return;
     if (!SH.needStatic && _shElapsed < 400) return;
@@ -651,7 +651,7 @@ function fitShadow(L) {
   );
   // In GTA Medium/Low mode, lock static sun shadow frustum around the player and only rebake when
   // driving > 110m from baked center or sun angle changes (with >= 650ms cooldown so fast driving never hitches!)
-  const _gtaMedSh = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+  const _gtaMedSh = Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming));
   const _gtaShDist = Math.hypot(CAM.cur.x - (SH._lastCamX ?? 1e9), CAM.cur.z - (SH._lastCamZ ?? 1e9));
   const gtaShadowLock = Boolean(
     _gtaMedSh && !ctx.state.__warming && SH.sig && F0 && F0.lk === lk

@@ -556,7 +556,7 @@ export function mountVolumetricTerrainGrass(ctx) {
   let lastX=Infinity,lastZ=Infinity,lastActive=null,lastMaxR=265,lastCurbLean=null;
   ctx.updateTurfVisibility=(x,z,zoom,cel)=>{
     const active=!cel && zoom>.75;
-    const gtaLean=Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level<=1);
+    const gtaLean=Boolean(ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming));
     const maxR=(ctx.gta?.active && ctx.gta.perfPreset?.turfMaxR>0)?ctx.gta.perfPreset.turfMaxR:265;
     if(active===lastActive && maxR===lastMaxR && gtaLean===lastCurbLean && (!active || Math.abs(lastX-x)+Math.abs(lastZ-z)<6))return;
     lastActive=active;lastMaxR=maxR;lastCurbLean=gtaLean;lastX=x;lastZ=z;

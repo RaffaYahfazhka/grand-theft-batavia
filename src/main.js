@@ -638,7 +638,7 @@ async function boot() {
     getDestination: () => ctx.CAM?.goal,
     isPointerBusy: () => !!(ctx.ptrs && ctx.ptrs.size > 0),
     isMotionBusy: () => Boolean(
-      (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1)
+      (ctx.gta?.active && ctx.gta.perfPreset && (ctx.gta.perfPreset.level <= 1 || ctx.gta.perfPreset.streaming))
       || (ctx.ptrs && ctx.ptrs.size > 0)
       || (ctx.JIT && (ctx.JIT.stillF || 0) < 4)
     ),

@@ -32,7 +32,10 @@ const SAVE_KEY = 'gtb.save.v1';
 const PERF_PRESETS = [
   { level: 0, label: 'Ringan', dprCap: 0.80, dprMin: 0.58, far: 540, cullMax: 220, detailMaxR: 130, treeMaxR: 300, treeNearR: 70, turfMaxR: 55, vehMaxR: 200, pedMaxR: 110, pedNearR: 50, streetMaxR: 160, shadowSpan: 220, zoom: 2.1, trafficScale: 0.38, useLotProxy: true, noMsaa: true, noVolClouds: true, noPostAO: true, noTaa: true, noBloom: true, noGrass: true, noDynShadow: true, dynEvery: 8, targetFps: 60 },
   { level: 1, label: 'Medium', dprCap: 1.00, dprMin: 0.70, far: 760, cullMax: 300, detailMaxR: 190, treeMaxR: 460, treeNearR: 120, turfMaxR: 95, vehMaxR: 300, pedMaxR: 165, pedNearR: 75, streetMaxR: 220, shadowSpan: 300, zoom: 2.65, trafficScale: 0.50, useLotProxy: true, noMsaa: true, noVolClouds: true, noPostAO: true, noTaa: true, noBloom: true, noGrass: true, noDynShadow: true, dynEvery: 6, targetFps: 60 },
-  { level: 2, label: 'Ultra', dprCap: 1.50, dprMin: 1.00, far: 3200, cullMax: 1050, detailMaxR: 900, treeMaxR: 0, treeNearR: 0, turfMaxR: 0, vehMaxR: 0, pedMaxR: 0, pedNearR: 0, streetMaxR: 0, shadowSpan: 0, zoom: 3.5, trafficScale: 0.85, useLotProxy: false, noMsaa: false, noVolClouds: false, noPostAO: false, noTaa: false, noBloom: false, noGrass: false, noDynShadow: false, dynEvery: 2, targetFps: 60 },
+  // Ultra 60 FPS: full facade/post quality, but bounded streaming like Medium.
+  // Detail radius 420 m = 2x210 m place-streamer cells; shadow span 400 m = 200 m radius.
+  // DRS (below) now also runs on Ultra, stepping DPR 1.25 -> 0.85 to hold 60.
+  { level: 2, label: 'Ultra', streaming: true, streamCell: 420, postHalf: true, motionBlurSpeed: 18, dprCap: 1.25, dprMin: 0.85, far: 1450, cullMax: 700, detailMaxR: 420, treeMaxR: 700, treeNearR: 180, turfMaxR: 160, vehMaxR: 520, pedMaxR: 300, pedNearR: 120, streetMaxR: 420, shadowSpan: 400, zoom: 3.5, trafficScale: 0.85, useLotProxy: true, noMsaa: false, noVolClouds: false, noPostAO: false, noTaa: false, noBloom: false, noGrass: false, noDynShadow: false, dynEvery: 3, targetFps: 60 },
 ];
 
 // Pre-allocated scratch buffers (zero per-frame heap allocations)
@@ -1025,7 +1028,7 @@ export function initGtaMode(ctx) {
       fpsCount = 0;
       fpsLastMs = nowWallMs;
       const p = PERF_PRESETS[perfIdx];
-      if (perfIdx <= 1) {
+      if (p.targetFps) { // DRS on every preset incl. Ultra: hold 60 by stepping DPR, never by dropping objects
         if (fpsVal < 54) {
           lowFpsStreak++;
           highFpsStreak = 0;
@@ -1556,7 +1559,9 @@ export function initGtaMode(ctx) {
       }
     }
 
-    const speedBoostFov = mode === 'drive' ? Math.min(9.5, (Math.abs(veh.speed) / Math.max(15, spec.maxSpeed)) * 9.5) : 0;
+    // Speed feel only above motionBlurSpeed (Ultra 18 m/s): extra FOV kick, no extra post pass.
+    const _mb = perf.motionBlurSpeed || 999;
+    const speedBoostFov = mode === 'drive' ? Math.min(9.5, (Math.abs(veh.speed) / Math.max(15, spec.maxSpeed)) * 9.5) + (Math.abs(veh.speed) > _mb ? Math.min(4, (Math.abs(veh.speed) - _mb) * 0.18) : 0) : 0;
     persp.fov = cm.fov + speedBoostFov;
     persp.aspect = asp;
     persp.near = 0.25;
