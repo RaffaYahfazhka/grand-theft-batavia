@@ -3286,9 +3286,19 @@ function updateTreeLOD(force) {
   const ppmBase = innerHeight / vh;
   TREE_STATS[0] = 0; TREE_STATS[1] = 0; TREE_STATS[2] = 0;
   const nearPpm = CFG.mobileLite ? 2.65 : 2.25;
+  const gtaTreeMaxR = (ctx.gta?.active && ctx.gta.perfPreset?.treeMaxR > 0) ? ctx.gta.perfPreset.treeMaxR : 0;
+  const gtaTreeNearR = (ctx.gta?.active && ctx.gta.perfPreset?.treeNearR > 0) ? ctx.gta.perfPreset.treeNearR : 0;
   let anyNear = false;
   for (let i = 0; i < TREE_TILES.length; i++) {
     const tile = TREE_TILES[i];
+    if (gtaTreeNearR > 0) {
+      const tDist = Math.hypot(tile.cx - cx, tile.cz - cz) - tile.rad * 0.5;
+      const useNear = tile._wantNear ? (tDist <= gtaTreeNearR * 1.12) : (tDist <= gtaTreeNearR);
+      tile._wantNear = useNear;
+      if (useNear) { anyNear = true; TREE_STATS[1] += tile.count; }
+      else TREE_STATS[2] += tile.count;
+      continue;
+    }
     const ppmEff = pP > 0.001 ? ppmBase * (1 + pP * (dRef / Math.max(1, Math.hypot(tile.cx - cx, cy, tile.cz - cz)) - 1)) : ppmBase;
     /* Per-tile LOD1/LOD2 hysteresis (±8%) eliminates tree crown thrashing when hovering near nearPpm! */
     const useNear = tile._wantNear ? (ppmEff >= nearPpm * 0.92) : (ppmEff >= nearPpm * 1.08);
@@ -3330,14 +3340,23 @@ function updateTreeLOD(force) {
       inFrust = _tFrust.intersectsSphere(_tSph);
     }
     const dx = tile.cx - camX, dz = tile.cz - camZ;
-    const keepR = shHalf + tile.rad;
-    const inRange = inFrust || (dx * dx + dz * dz <= keepR * keepR);
+    const d2Tile = dx * dx + dz * dz;
+    const keepR = gtaTreeMaxR > 0 ? Math.min(shHalf, gtaTreeNearR || 130) + tile.rad : (shHalf + tile.rad);
+    const maxTileR = gtaTreeMaxR > 0 ? (gtaTreeMaxR + tile.rad) : 0;
+    const withinMaxR = maxTileR <= 0 || d2Tile <= maxTileR * maxTileR;
+    const inRange = withinMaxR && (inFrust || d2Tile <= keepR * keepR);
     /* Only tiles actually inside the camera frustum use LOD1 nearGroup; offscreen shadow-only tiles use 28-tri LOD2 farGroup! */
     const wantState = !inRange ? 0 : ((tile._wantNear && inFrust) ? 2 : 1);
-    if (tile.lastState !== wantState || force) {
+    const wantFarShadow = gtaTreeMaxR <= 0 || d2Tile <= (190 + tile.rad * 0.5) * (190 + tile.rad * 0.5);
+    if (tile.lastState !== wantState || tile._farSh !== wantFarShadow || force) {
       tile.lastState = wantState;
+      tile._farSh = wantFarShadow;
       tile.nearGroup.visible = wantState === 2;
       tile.farGroup.visible = wantState === 1;
+      const fCh = tile.farGroup.children;
+      for (let ci = 0; ci < fCh.length; ci++) {
+        if (fCh[ci].castShadow !== wantFarShadow) fCh[ci].castShadow = wantFarShadow;
+      }
       ctx.state._staticVisDirty = true;
     }
   }
@@ -4743,7 +4762,8 @@ const lampMesh = new THREE.InstancedMesh(lampGeo, lampMat, Math.max(1, POLE_LAMP
   });
   if (lampMesh.instanceColor) lampMesh.instanceColor.needsUpdate = true; }
 lampMesh.castShadow = false; lampMesh.receiveShadow = true; lampMesh.computeBoundingSphere(); scene.add(lampMesh);
-const lampChunks = chunkInstanced(lampMesh, 650);
+const lampChunks = chunkInstanced(lampMesh, 650, scene, true);
+ctx.LAMP_CHUNKS = lampChunks;
 if (ctx.MODS) {
   for (let li = 0; li < lampChunks.length; li++) {
     const lc = lampChunks[li], bs = lc.boundingSphere;
@@ -4833,7 +4853,7 @@ lampConeGroup.matrixAutoUpdate = false;
 lampConeGroup.updateMatrix();
 lampConeGroup.visible = false;
 scene.add(lampConeGroup);
-const LAMP_CONES = chunkInstanced(lampConeMesh, 1920, lampConeGroup);
+const LAMP_CONES = chunkInstanced(lampConeMesh, 1920, lampConeGroup, true);
 ctx.LAMP_CONE_GROUP = lampConeGroup;
 lampMesh.instanceMatrix.array = null; if (lampMesh.instanceColor) lampMesh.instanceColor.array = null;
 lampConeMesh.instanceMatrix.array = null; if (lampConeMesh.instanceColor) lampConeMesh.instanceColor.array = null;

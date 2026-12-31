@@ -408,26 +408,187 @@ export function createGtaAudio() {
     });
   }
 
-  function playCrash(intensity = 0.7) {
-    if (!ensureContext() || !ac || !masterGain) return;
-    if (!canSpawn('crash', 0.28)) return;
-    playBufferOrFallback('crash', Math.min(0.85, 0.25 + intensity * 0.6), (t0) => {
+  let lastCrashMaterial = null;
+  let lastCrashCount = 0;
+
+  function playNpcHorn(distance = 12) {
+    if (!ensureContext() || !ac || !masterGain) return false;
+    if (!canSpawn('npcHorn', 1.15)) return false;
+    const now = ac.currentTime;
+    const atten = Math.max(0.12, Math.min(0.65, 1 - distance / 36));
+    const freqs = [375, 470];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = ac.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = freqs[i];
+      const lp = ac.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1400;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0008, now);
+      g.gain.linearRampToValueAtTime(0.11 * atten, now + 0.015);
+      g.gain.setValueAtTime(0.11 * atten, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.21);
+      osc.connect(lp).connect(g).connect(masterGain);
+      trackVoice(osc);
+      osc.start(now);
+      osc.stop(now + 0.23);
+    }
+    return true;
+  }
+
+  function playCrash(intensity = 0.7, material = 'vehicle') {
+    const mat = material || 'vehicle';
+    lastCrashMaterial = mat;
+    lastCrashCount++;
+    if (!ensureContext() || !ac || !masterGain) return false;
+    if (!canSpawn(`crash_${mat}`, mat === 'pole' ? 0.18 : 0.26)) return false;
+    const lvl = Math.max(0.18, Math.min(1.0, intensity));
+    const now = ac.currentTime;
+
+    if (mat === 'pole') {
+      // Metallic clang + resonant pole ring + electric spark crackle + delayed ground impact thud!
+      const freqs = [740, 1185];
+      for (let i = 0; i < freqs.length; i++) {
+        const osc = ac.createOscillator();
+        osc.type = i === 0 ? 'triangle' : 'sawtooth';
+        osc.frequency.setValueAtTime(freqs[i], now);
+        osc.frequency.exponentialRampToValueAtTime(freqs[i] * 0.56, now + 0.42);
+        const bp = ac.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = freqs[i];
+        bp.Q.value = 3.2;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime((i === 0 ? 0.30 : 0.16) * lvl, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.46);
+        osc.connect(bp).connect(g).connect(masterGain);
+        trackVoice(osc);
+        osc.start(now);
+        osc.stop(now + 0.48);
+      }
+      if (noiseBuf) {
+        // Electric spark burst
+        const spk = ac.createBufferSource();
+        spk.buffer = noiseBuf;
+        const hp = ac.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.setValueAtTime(4600, now);
+        hp.Q.value = 2.4;
+        const sg = ac.createGain();
+        sg.gain.setValueAtTime(0.001, now + 0.02);
+        sg.gain.linearRampToValueAtTime(0.22 * lvl, now + 0.04);
+        sg.gain.exponentialRampToValueAtTime(0.0008, now + 0.19);
+        spk.connect(hp).connect(sg).connect(masterGain);
+        trackVoice(spk);
+        spk.start(now + 0.02);
+        spk.stop(now + 0.21);
+
+        // Pole hitting asphalt thud (+0.34s)
+        const fall = ac.createBufferSource();
+        fall.buffer = noiseBuf;
+        const flp = ac.createBiquadFilter();
+        flp.type = 'lowpass';
+        flp.frequency.setValueAtTime(360, now + 0.34);
+        flp.frequency.exponentialRampToValueAtTime(95, now + 0.62);
+        const fg = ac.createGain();
+        fg.gain.setValueAtTime(0.0008, now + 0.34);
+        fg.gain.linearRampToValueAtTime(0.26 * lvl, now + 0.36);
+        fg.gain.exponentialRampToValueAtTime(0.0008, now + 0.64);
+        fall.connect(flp).connect(fg).connect(masterGain);
+        trackVoice(fall);
+        fall.start(now + 0.34);
+        fall.stop(now + 0.66);
+      }
+      return true;
+    }
+
+    if (mat === 'fence') {
+      // Metallic railing/pagar clang + rattle
+      const osc = ac.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(610, now);
+      osc.frequency.exponentialRampToValueAtTime(330, now + 0.24);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.22 * lvl, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.26);
+      osc.connect(g).connect(masterGain);
+      trackVoice(osc);
+      osc.start(now);
+      osc.stop(now + 0.28);
+      if (noiseBuf) {
+        const src = ac.createBufferSource();
+        src.buffer = noiseBuf;
+        const bp = ac.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1850, now);
+        bp.frequency.exponentialRampToValueAtTime(520, now + 0.22);
+        bp.Q.value = 1.6;
+        const ng = ac.createGain();
+        ng.gain.setValueAtTime(0.001, now);
+        ng.gain.linearRampToValueAtTime(0.26 * lvl, now + 0.01);
+        ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.25);
+        src.connect(bp).connect(ng).connect(masterGain);
+        trackVoice(src);
+        src.start(now);
+        src.stop(now + 0.27);
+      }
+      return true;
+    }
+
+    if (mat === 'tree' || mat === 'wall') {
+      // Deep dull timber/concrete thud (plus light foliage rustle for trees)
+      const thud = ac.createOscillator();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(mat === 'tree' ? 145 : 185, now);
+      thud.frequency.exponentialRampToValueAtTime(44, now + 0.20);
+      const tg = ac.createGain();
+      tg.gain.setValueAtTime(0.001, now);
+      tg.gain.linearRampToValueAtTime(0.32 * lvl, now + 0.008);
+      tg.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+      thud.connect(tg).connect(masterGain);
+      trackVoice(thud);
+      thud.start(now);
+      thud.stop(now + 0.24);
+      if (noiseBuf) {
+        const src = ac.createBufferSource();
+        src.buffer = noiseBuf;
+        const filt = ac.createBiquadFilter();
+        filt.type = mat === 'tree' ? 'bandpass' : 'lowpass';
+        filt.frequency.setValueAtTime(mat === 'tree' ? 1450 : 540, now);
+        filt.frequency.exponentialRampToValueAtTime(mat === 'tree' ? 420 : 140, now + 0.24);
+        const ng = ac.createGain();
+        ng.gain.setValueAtTime(0.001, now);
+        ng.gain.linearRampToValueAtTime((mat === 'tree' ? 0.18 : 0.28) * lvl, now + 0.01);
+        ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.25);
+        src.connect(filt).connect(ng).connect(masterGain);
+        trackVoice(src);
+        src.start(now);
+        src.stop(now + 0.27);
+      }
+      return true;
+    }
+
+    // Default: vehicle body metallic crunch
+    playBufferOrFallback('crash', Math.min(0.85, 0.25 + lvl * 0.6), (t0) => {
       if (!noiseBuf) return;
       const src = ac.createBufferSource();
       src.buffer = noiseBuf;
       const bp = ac.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(980, t0);
+      bp.frequency.setValueAtTime(1080, t0);
       bp.frequency.exponentialRampToValueAtTime(220, t0 + 0.28);
       const g = ac.createGain();
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.35 * intensity, t0 + 0.01);
+      g.gain.linearRampToValueAtTime(0.35 * lvl, t0 + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.30);
       src.connect(bp).connect(g).connect(masterGain);
       trackVoice(src);
       src.start(t0);
       src.stop(t0 + 0.32);
     });
+    return true;
   }
 
   function playExhaustPop() {
@@ -590,6 +751,7 @@ export function createGtaAudio() {
     setProfile: applyEngineProfile,
     updateDriving,
     playHorn,
+    playNpcHorn,
     playAirBrake,
     playDoor,
     playCrash,
@@ -600,6 +762,7 @@ export function createGtaAudio() {
     prevRadio: () => playRadio(radioIdx - 1),
     onRadioChange: (fn) => { radioListeners.add(fn); notifyRadio(); return () => radioListeners.delete(fn); },
     getRadioState: () => ({ playing: radioPlaying, index: radioIdx, station: GTA_RADIO_STATIONS[radioIdx], status: radioStatus }),
+    getSfxStats: () => ({ lastCrashMaterial, lastCrashCount }),
     setMuted,
     isMuted: () => muted,
     dispose,

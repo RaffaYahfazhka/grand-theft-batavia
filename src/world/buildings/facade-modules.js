@@ -1030,7 +1030,7 @@ export function initFacadeModules(ctx) {
   }
 
 /* pecah InstancedMesh statis se-kota menjadi per petak, supaya frustum culling bekerja. Mengembalikan daftar mesh pengganti */
-function chunkInstanced(im, cell = 840, parent = scene) {
+function chunkInstanced(im, cell = 840, parent = scene, keepMatrixCpu = false) {
   const g = new Map(), m = new THREE.Matrix4(), p = new THREE.Vector3(), c = new THREE.Color();
   for (let i = 0; i < im.count; i++) {
     im.getMatrixAt(i, m); p.setFromMatrixPosition(m);
@@ -1052,7 +1052,7 @@ function chunkInstanced(im, cell = 840, parent = scene) {
     n.layers.mask = im.layers.mask; n.customDepthMaterial = im.customDepthMaterial;
     n.matrixAutoUpdate = false; n.updateMatrix();
     n.computeBoundingSphere();
-    if (n.instanceMatrix) { n.instanceMatrix.needsUpdate = true; n.instanceMatrix.onUpload(dropStatic); }
+    if (n.instanceMatrix) { n.instanceMatrix.needsUpdate = true; if (!keepMatrixCpu) n.instanceMatrix.onUpload(dropStatic); }
     if (n.instanceColor) { n.instanceColor.needsUpdate = true; n.instanceColor.onUpload(dropStatic); }
     parent.add(n);
     out.push(n);

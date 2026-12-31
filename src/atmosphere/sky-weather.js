@@ -944,7 +944,8 @@ function updateSky(dt) {
   bloom.threshold = THREE.MathUtils.lerp(bThrReal, 0.90 - night * 0.26, celF);
   bloom.radius = THREE.MathUtils.lerp(bRadReal, 0.85, celF);
   const dbgLock = !!ctx.state._archMatSaved;
-  if (!dbgLock) bloom.enabled = CFG.bloomMips > 0 && bloom.supported !== false && bloom.strength > 0.012;
+  const gtaNoBloom = Boolean(ctx.gta?.active && ctx.gta.perfPreset?.noBloom);
+  if (!dbgLock) bloom.enabled = !gtaNoBloom && CFG.bloomMips > 0 && bloom.supported !== false && bloom.strength > 0.012;
   GRADE.uniforms.uBloomStr.value = (bloom.enabled && bloom.supported !== false) ? bloom.strength : 0.0;
   monasFlameM.emissiveIntensity = 0.05 + night * 2.8; GRADE.uniforms.uWarm.value = warmGrade;
   U.uWet.value += ((ENV.camRain > 0.25 ? 1 : 0) - U.uWet.value) * Math.min(1, dt * (ENV.camRain > 0.25 ? 0.38 : 0.055));

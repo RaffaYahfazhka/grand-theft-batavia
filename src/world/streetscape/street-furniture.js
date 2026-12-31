@@ -293,7 +293,8 @@ export function createStreetStreamer({ ctx, scene, streetStreamRoot, lazyCells, 
         return 0;
       }
       const vh = ctx.viewH ? Math.max(1, ctx.viewH(ctx.CAM?.cur?.zoom || 1.5)) : ((ctx.CFG?.frustumH || 900) / Math.max(0.18, ctx.CAM?.cur?.zoom || 1.5));
-      const maxDist = vh * 1.15 + cellRad;
+      const gtaStreetR = (ctx.gta?.active && ctx.gta.perfPreset?.streetMaxR > 0) ? ctx.gta.perfPreset.streetMaxR : 0;
+      const maxDist = gtaStreetR > 0 ? Math.min(vh * 1.15 + cellRad, gtaStreetR + cellRad) : (vh * 1.15 + cellRad);
       const hasFrust = !!(cam && cam.projectionMatrix && cam.matrixWorldInverse);
       if (hasFrust) {
         _vpM4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -3466,6 +3467,7 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     'shrub', 'shrubBloom', 'shrubGrass', 'shrubPucuk', 'shrubPalm',
   ]);
   const _strObsCirc = [];
+  const _strPoleSpots = [];
   for (const u in I) {
     if (!I[u].length) continue;
     if (_cleanSlateClutter && CLEAN_SLATE_DROP_UNITS.has(u)) continue;
@@ -3527,7 +3529,11 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
       const obsBaseR = STR_OBS_R[u];
       if (obsBaseR && q[1] < 1.8 && q[1] > -4.0) {
         const obsScale = Math.max(0.5, Math.min(2.5, ((q[4] || 1) + (q[6] || 1)) * 0.5));
-        _strObsCirc.push(q[0], q[2], obsBaseR * obsScale, q[1] - 0.35, q[1] + 2.4 * Math.max(0.5, q[5] || 1), OBS_PROP);
+        const effR = obsBaseR * obsScale;
+        _strObsCirc.push(q[0], q[2], effR, q[1] - 0.35, q[1] + 2.4 * Math.max(0.5, q[5] || 1), OBS_PROP);
+        if (u === 'pole' || u === 'clusterLamp' || u === 'trafo') {
+          _strPoleSpots.push(q[0], q[2], effR);
+        }
       }
       if (seatsOut) {
         if (u === 'bench') { addLocalSeat(q, -0.48, 0.08, -Math.PI / 2, 'bench'); addLocalSeat(q, 0.48, 0.08, -Math.PI / 2, 'bench'); }
@@ -3562,6 +3568,10 @@ loaderSet('Ruang jalan & lahan…', 0.76); await tick0();
     const packed = { circles: new Float32Array(_strObsCirc), circleCount: (_strObsCirc.length / 6) | 0, capsules: null, capsuleCount: 0, tag: 0 };
     ctx.WORLD_ANCHORS.streetObstacles = packed;
     ctx.WORLD_ANCHORS._streetObsVer = (ctx.WORLD_ANCHORS._streetObsVer || 0) + 1;
+    if (_strPoleSpots.length) {
+      ctx.WORLD_ANCHORS.streetPoleSpots = new Float32Array(_strPoleSpots);
+      ctx.WORLD_ANCHORS._streetPoleVer = (ctx.WORLD_ANCHORS._streetPoleVer || 0) + 1;
+    }
     if (ctx.localCrowdNav?.ingestPackedObstacles) {
       ctx.localCrowdNav.ingestPackedObstacles(packed);
       ctx.WORLD_ANCHORS._streetObsDrainedVer = ctx.WORLD_ANCHORS._streetObsVer;

@@ -266,7 +266,11 @@ const GROUND_FRAG = {
         vec2 rawUv = (P - uMapXf.xy) / uMapXf.zw;
         vec4 sfRaw  = texture2D(uSurfTex, rawUv);
         vec4 envRaw = texture2D(uEnvSdfTex, rawUv);
+        #ifdef LEAN_TEX_UNITS
+        vec4 demRaw = vec4(0.5, 0.08, 0.0, 0.25);
+        #else
         vec4 demRaw = texture2D(uTerrainDemTex, rawUv);
+        #endif
         float dRoad = envRaw.r * 32.0, dist = sfRaw.b * 63.75;
         float demElev = demRaw.r, demSlope = demRaw.g, demCarve = demRaw.b, demMoist = demRaw.a;
 
@@ -606,6 +610,8 @@ const GROUND_FRAG = {
       c = mix(c, srgb(vec3(0.32, 0.31, 0.17)), smoothstep(0.50,0.84, vnoise(vWPos.xz*0.08+7.0)*0.58 + vnoise(vWPos.xz*0.35)*0.42)*0.24);
       #ifdef MOBILE_SHADER
       float edgeG = 0.0;
+      #elif defined(LEAN_TEX_UNITS)
+      float edgeG = 1.0 - smoothstep(0.45, 0.85, texture2D(uGreenTex, mapUV(vWPos)).r);
       #else
       float edgeG = 1.0 - smoothstep(0.45, 0.85, texture2D(uGreenBlur, mapUV(vWPos)).r);
       #endif
@@ -1189,7 +1195,11 @@ function groundMat(kind, { nativeAsphalt = false, ...extra } = {}) {
       float puddle = 0.0, _pRim = 0.0, _pCore = 0.0, localRain = 0.0, _rainWet = 0.0;
       if (wetMask > 0.01 && (_todAmt > 0.02 || uRainOn >= 0.005 || uWet >= 0.005 || uOvercast >= 0.50)) {
         /* Topography & drainage-coupled puddle basins: water pools in actual DEM flats/depressions & curb gutters while porous pavements dry matte first! */
+        #ifdef LEAN_TEX_UNITS
+        vec4 _demPud = vec4(0.5, 0.08, 0.0, 0.25);
+        #else
         vec4 _demPud = textureLod(uTerrainDemTex, muv, 0.0);
+        #endif
         float _topoLow = (1.0 - smoothstep(0.02, 0.16, _demPud.g)) * (0.20 * _demPud.a + 0.16 * _demPud.b);
         float _pNoiseA    = vnoise(vWPos.xz * 0.044 + vec2(3.1, 1.7)) * 0.65 + vnoise(vWPos.xz * 0.091 + vec2(3.1, 1.7)) * 0.35;
         float _pNoiseB    = vnoise(vWPos.xz * 0.19 - vec2(2.4, 5.1));
@@ -1864,6 +1874,8 @@ const waterMat = patch(_waterRawMat, 'water4', sh => {
       float _bldgRefl = clamp((1.0 - min(_hNear.b, _hMid.b * 1.04)) * 1.35, 0.0, 0.85) * (1.0 - uCel);
       #ifdef MOBILE_SHADER
       float _greenRefl = 0.22 * (1.0 - _bldgRefl * 0.65);
+      #elif defined(LEAN_TEX_UNITS)
+      float _greenRefl = textureLod(uGreenTex, mapUV(vWPos + vec3(_rDir.x * 12.0, 0.0, _rDir.y * 12.0)), 1.0).r * (1.0 - _bldgRefl * 0.65);
       #else
       float _greenRefl = textureLod(uGreenBlur, mapUV(vWPos + vec3(_rDir.x * 12.0, 0.0, _rDir.y * 12.0)), 1.0).r * (1.0 - _bldgRefl * 0.65);
       #endif

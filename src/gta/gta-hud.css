@@ -538,11 +538,111 @@ body.gta-mode #gta-hud {
   white-space: nowrap;
 }
 
+/* Mobile & Capacitor Touch Controls Overlay (auto on touch/mobile, toggleable on desktop) */
+.gta-touch-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  pointer-events: none;
+  display: none;
+}
+#gta-hud.touch-on .gta-touch-layer {
+  display: block;
+}
+.gta-touch-left {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(310px, calc(env(safe-area-inset-bottom) + 302px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.gta-touch-right {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(172px, calc(env(safe-area-inset-bottom) + 162px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.gta-touch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gta-tbtn {
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(12, 14, 18, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f8fafc;
+  font: 700 18px/1 'Instrument Sans', system-ui, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+  transition: transform 0.08s ease, background 0.1s ease;
+}
+.gta-tbtn.pressed {
+  transform: scale(0.93);
+  background: rgba(250, 204, 21, 0.34);
+  border-color: rgba(250, 204, 21, 0.85);
+  color: #fef08a;
+}
+.gta-tbtn.gas {
+  width: 72px;
+  height: 76px;
+  font-size: 13px;
+  background: rgba(22, 163, 74, 0.42);
+  border-color: rgba(74, 222, 128, 0.65);
+}
+.gta-tbtn.gas.pressed {
+  background: rgba(34, 197, 94, 0.75);
+  color: #fff;
+}
+.gta-tbtn.brake {
+  width: 64px;
+  height: 64px;
+  font-size: 12px;
+  background: rgba(220, 38, 38, 0.36);
+  border-color: rgba(248, 113, 113, 0.62);
+}
+.gta-tbtn.brake.pressed {
+  background: rgba(239, 68, 68, 0.72);
+  color: #fff;
+}
+.gta-tbtn.mini {
+  width: 48px;
+  height: 44px;
+  border-radius: 13px;
+  font-size: 15px;
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  .gta-touch-layer { display: block; }
+  .gta-hint-line { display: none; }
+}
+
 @media (max-width: 720px) {
   .gta-garage-grid { grid-template-columns: 1fr; }
-  .gta-loc-card { width: 176px; }
-  .gta-minimap-wrap { width: 176px; height: 110px; }
-  .gta-speedo-card { width: 172px; padding: 10px 12px; }
-  .gta-speedo-num { font-size: 28px; }
-  .gta-hint-line { display: none; }
+  .gta-loc-card { width: 164px; }
+  .gta-minimap-wrap { width: 164px; height: 96px; }
+  .gta-speedo-card { width: 158px; padding: 9px 11px; }
+  .gta-speedo-num { font-size: 26px; }
+  .gta-touch-left { bottom: max(248px, calc(env(safe-area-inset-bottom) + 240px)); }
+  .gta-touch-right { bottom: max(150px, calc(env(safe-area-inset-bottom) + 140px)); }
+  .gta-tbtn { width: 54px; height: 54px; }
+  .gta-tbtn.gas { width: 64px; height: 68px; }
+  .gta-tbtn.brake { width: 56px; height: 56px; }
 }

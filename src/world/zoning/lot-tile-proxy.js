@@ -480,6 +480,7 @@ export function createLotTileProxy({
   }
 
   const meshes = [];
+  const meshEntries = [];
   let totalTriangles = 0;
 
   const mountLayer = (tile, buf, mat, layerTag) => {
@@ -488,7 +489,8 @@ export function createLotTileProxy({
     scope?.trackGeometry?.(geo);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `zlot_proxy_${tile.key}_${layerTag}`;
-    mesh.castShadow = castShadow;
+    const canCast = castShadow && layerTag !== 'glass';
+    mesh.castShadow = canCast;
     mesh.receiveShadow = true;
     mesh.frustumCulled = true;
     mesh.matrixAutoUpdate = false;
@@ -502,6 +504,10 @@ export function createLotTileProxy({
     };
     group.add(mesh);
     meshes.push(mesh);
+    const sepIdx = tile.key.indexOf(',');
+    const tx = Number(tile.key.slice(0, sepIdx));
+    const tz = Number(tile.key.slice(sepIdx + 1));
+    meshEntries.push({ mesh, cx: (tx + 0.5) * tileM, cz: (tz + 0.5) * tileM, canCast });
     totalTriangles += Math.floor((geo.index ? geo.index.count : geo.attributes.position.count) / 3);
   };
 
@@ -521,10 +527,12 @@ export function createLotTileProxy({
   if (scene) scene.add(group);
 
   let active = false;
+  let lastCullX = 1e9, lastCullZ = 1e9, lastVisR = -1, lastShR = -1;
   const applyVisibility = (next) => {
     active = next;
     group.visible = active;
     if (detailGroup) detailGroup.visible = !active;
+    lastCullX = 1e9;
   };
 
   return {
@@ -547,6 +555,26 @@ export function createLotTileProxy({
       if (want === active) return false;
       applyVisibility(want);
       return true;
+    },
+    updateDistance(camX, camZ, visR = 0, shadowR = 0) {
+      if (!active || meshEntries.length === 0) return false;
+      if (visR === lastVisR && shadowR === lastShR && (Math.abs(camX - lastCullX) + Math.abs(camZ - lastCullZ)) < 36) {
+        return false;
+      }
+      lastCullX = camX; lastCullZ = camZ; lastVisR = visR; lastShR = shadowR;
+      const halfDiag = tileM * 0.72;
+      const vLim2 = visR > 0 ? (visR + halfDiag) ** 2 : 0;
+      const sLim2 = shadowR > 0 ? (shadowR + halfDiag) ** 2 : 0;
+      let shChanged = false;
+      for (let i = 0; i < meshEntries.length; i++) {
+        const e = meshEntries[i];
+        const d2 = (e.cx - camX) ** 2 + (e.cz - camZ) ** 2;
+        const vis = vLim2 <= 0 || d2 <= vLim2;
+        const sh = e.canCast && vis && (sLim2 <= 0 || d2 <= sLim2);
+        if (e.mesh.visible !== vis) { e.mesh.visible = vis; shChanged = true; }
+        if (e.mesh.castShadow !== sh) { e.mesh.castShadow = sh; shChanged = true; }
+      }
+      return shChanged;
     },
     dispose() {
       for (const m of meshes) m.geometry?.dispose?.();

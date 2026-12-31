@@ -585,6 +585,44 @@ export function createProps(ctx, sim) {
     fronts.length = pulledProps.length = clock.value = settleAt = 0;
     ctx.streetStreamer?.clearShrubZones?.();
   }
-  return { bind, damage, impact, shake, onRiftPinchOff, attachmentsReady, step, reset, onStreetReady,
+  function knockPropAt(x, z, vx = 0, vz = 1, radius = 2.1) {
+    let count = 0;
+    let firstKind = null;
+    let hitX = x;
+    let hitZ = z;
+    const vLen = Math.hypot(vx, vz);
+    const ux = vLen > 0.05 ? vx / vLen : 0;
+    const uz = vLen > 0.05 ? vz / vLen : 1;
+    const nowT = sim.time || 0;
+    ctx.streetStreamer?.visitFurniture?.(x, z, radius, (entry, unit, i, offset, distance) => {
+      if (!ELECTRICAL_PROPS.has(unit.kind) && unit.kind !== 'dirsign' && unit.kind !== 'sign') return;
+      const o = i * 10;
+      const q = entry.qBuf;
+      const px = q[o];
+      const pz = q[o + 2];
+      const id = `${entry.bm.name}:${entry.cx}:${entry.cz}:${i}`;
+      if (records.has(id)) return;
+      const spec = bases[unit.kind] || ['steel', 0.32];
+      const res = spec[1];
+      const e = {
+        x: px - ux * 1.4,
+        z: pz - uz * 1.4,
+        y: q[o + 1] || 0,
+        vx: ux * 14,
+        vy: 0,
+        vz: uz * 14,
+        seed: hash(id),
+        chainDepth: 0,
+        crater: 0,
+      };
+      fall({ id, entry, unit, offset, o, x: px, z: pz, pressure: res * 1.65, resistance: res, distance: Math.max(0.4, distance), time: nowT }, e);
+      if (count === 0) { firstKind = unit.kind; hitX = px; hitZ = pz; }
+      count++;
+    });
+    if (count > 0) recast();
+    return { knocked: count > 0, count, kind: firstKind, x: hitX, z: hitZ };
+  }
+
+  return { bind, damage, impact, shake, knockPropAt, onRiftPinchOff, attachmentsReady, step, reset, onStreetReady,
     stats: () => ({ cells: cells.size, fronts: fronts.length, pulled: pulledProps.length }) };
 }

@@ -27,15 +27,20 @@ const TIME_PRESETS = [
   { label: 'Malam', hour: 21.25 },
 ];
 
+const SAVE_KEY = 'gtb.save.v1';
+
 const PERF_PRESETS = [
-  { level: 0, label: 'Ringan', dprCap: 0.85, far: 1400, cullMax: 360, noVolClouds: true, noPostAO: true, noTaa: true, noBloom: true, noGrass: true, dynEvery: 6 },
-  { level: 1, label: 'Seimbang', dprCap: 1.0, far: 2100, cullMax: 520, noVolClouds: true, noPostAO: true, noTaa: true, noBloom: false, noGrass: true, dynEvery: 4 },
-  { level: 2, label: 'Ultra', dprCap: 1.5, far: 3600, cullMax: 1050, noVolClouds: false, noPostAO: false, noTaa: false, noBloom: false, noGrass: false, dynEvery: 2 },
+  { level: 0, label: 'Ringan', dprCap: 0.80, dprMin: 0.58, far: 540, cullMax: 220, detailMaxR: 130, treeMaxR: 300, treeNearR: 70, turfMaxR: 55, vehMaxR: 200, pedMaxR: 110, pedNearR: 50, streetMaxR: 160, shadowSpan: 220, zoom: 2.1, trafficScale: 0.38, useLotProxy: true, noMsaa: true, noVolClouds: true, noPostAO: true, noTaa: true, noBloom: true, noGrass: true, noDynShadow: true, dynEvery: 8, targetFps: 60 },
+  { level: 1, label: 'Medium', dprCap: 1.00, dprMin: 0.70, far: 760, cullMax: 300, detailMaxR: 190, treeMaxR: 460, treeNearR: 120, turfMaxR: 95, vehMaxR: 300, pedMaxR: 165, pedNearR: 75, streetMaxR: 220, shadowSpan: 300, zoom: 2.65, trafficScale: 0.50, useLotProxy: true, noMsaa: true, noVolClouds: true, noPostAO: true, noTaa: true, noBloom: true, noGrass: true, noDynShadow: true, dynEvery: 6, targetFps: 60 },
+  { level: 2, label: 'Ultra', dprCap: 1.50, dprMin: 1.00, far: 3200, cullMax: 1050, detailMaxR: 900, treeMaxR: 0, treeNearR: 0, turfMaxR: 0, vehMaxR: 0, pedMaxR: 0, pedNearR: 0, streetMaxR: 0, shadowSpan: 0, zoom: 3.5, trafficScale: 0.85, useLotProxy: false, noMsaa: false, noVolClouds: false, noPostAO: false, noTaa: false, noBloom: false, noGrass: false, noDynShadow: false, dynEvery: 2, targetFps: 60 },
 ];
 
 // Pre-allocated scratch buffers (zero per-frame heap allocations)
 const _atOut = [0, 0, 0, 1];
-const _colOut = { x: 0, z: 0, hit: false };
+const _colOut = { x: 0, z: 0, hit: false, poleBroken: false, material: 'wall' };
+const _gndOut = { y: 0, slopePitch: 0 };
+const _propOpts = { isVehicle: true, speed: 0, vx: 0, vz: 0 };
+const _hornOut = { pedCount: 0, vehBlocked: false };
 const _lookTarget = new THREE.Vector3();
 const _camGoal = new THREE.Vector3();
 const _camCur = new THREE.Vector3();
@@ -72,6 +77,7 @@ export function initGtaMode(ctx) {
   const audio = createGtaAudio();
   const collision = createGtaCollision(ctx);
   const keys = Object.create(null);
+  const touchKeys = Object.create(null);
 
   let playerChar = null;
   let activeVehicle = null;
@@ -83,11 +89,53 @@ export function initGtaMode(ctx) {
   let camModeIdx = 0;
   let headlightsMode = 'auto';
   let hornFlashTimer = 0;
-  let timePresetIdx = 2; // Golden Hour
-  let perfIdx = 1; // Seimbang default (smooth web FPS + crisp realism)
+  let timePresetIdx = 0; // Synced to initial JakSim clock (08:00 Pagi unless restored from save)
+  let perfIdx = ctx.CFG?.mobileLite ? 0 : 1; // Ringan on mobile/Capacitor, Medium on desktop
+  let savedRadioIdx = 0;
+  let userMutedRadio = false;
+  let pendingAutoRadio = false;
+  let npcHonkTimer = 0;
+  let warnPedTimer = 0;
+  let saveTimer = 0;
+  let touchHudEnabled = Boolean(ctx.CFG?.mobileLite || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches));
 
   const player = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, speed: 0, grounded: true };
-  const veh = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, steer: 0, wheelSpin: 0, pitch: 0, roll: 0 };
+  const veh = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, steer: 0, wheelSpin: 0, pitch: 0, roll: 0, suspY: 0, suspVy: 0, slopePitch: 0 };
+
+  function loadSavedState() {
+    if (typeof localStorage === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      return d && typeof d === 'object' ? d : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveStateNow() {
+    if (!active || typeof localStorage === 'undefined') return;
+    try {
+      const snap = {
+        v: 1,
+        perfIdx,
+        selectedVehIdx,
+        radioIdx: audio.getRadioState().index,
+        timePresetIdx,
+        x: Math.round(veh.x * 10) / 10,
+        z: Math.round(veh.z * 10) / 10,
+        yaw: Math.round(veh.yaw * 1000) / 1000,
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(snap));
+    } catch (_) {}
+  }
+
+  function ensureAutoRadioOnGesture() {
+    if (!active || mode !== 'drive' || userMutedRadio || !pendingAutoRadio) return;
+    pendingAutoRadio = false;
+    audio.playRadio(audio.getRadioState().index ?? savedRadioIdx);
+  }
 
   let orbitYawOffset = 0;
   let orbitPitch = 0.22;
@@ -100,15 +148,27 @@ export function initGtaMode(ctx) {
   let camInitialized = false;
 
   let streetTimer = 0;
+  let lastStreetX = 1e9;
+  let lastStreetZ = 1e9;
   let currentStreetName = 'Jl. Medan Merdeka Selatan';
   let hudTimer = 0;
   let mapTimer = 0;
+  let lastMapX = 1e9;
+  let lastMapZ = 1e9;
+  let lastMapYaw = 999;
   let autoActivated = false;
   let fpsCount = 0;
-  let fpsAccum = 0;
+  let fpsLastMs = 0;
   let fpsVal = 60;
   let lowFpsStreak = 0;
+  let highFpsStreak = 0;
   let dprScaleAdj = 1.0;
+
+  function getTargetDpr() {
+    const p = PERF_PRESETS[perfIdx];
+    const nativeDpr = Math.min(2, window.devicePixelRatio || 1);
+    return Math.round(Math.max(p.dprMin || 0.70, Math.min(nativeDpr, p.dprCap * dprScaleAdj)) * 100) / 100;
+  }
 
   const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   const blockedAuto = Boolean(
@@ -132,15 +192,30 @@ export function initGtaMode(ctx) {
     }
     if (ctx.bloom && ctx.bloom.supported !== false) {
       ctx.bloom.enabled = !p.noBloom;
+      if (p.noBloom && ctx.GRADE?.uniforms?.uBloomStr) ctx.GRADE.uniforms.uBloomStr.value = 0;
     }
     if (ctx.CFG) {
       ctx.CFG.dynEvery = p.dynEvery;
     }
-    if (renderer && typeof renderer.setPixelRatio === 'function') {
-      const nativeDpr = Math.min(2, window.devicePixelRatio || 1);
-      renderer.setPixelRatio(Math.max(0.72, Math.min(nativeDpr, p.dprCap * dprScaleAdj)));
+    if (typeof ctx.setSceneMsaa === 'function') {
+      ctx.setSceneMsaa(p.noMsaa ? 0 : (ctx.CFG?.msaa || 2));
+    }
+    if (ctx.lotTileProxy?.setActive) {
+      ctx.lotTileProxy.setActive(!!p.useLotProxy);
+      ctx.state._staticVisDirty = true;
+    }
+    if (typeof ctx.resize === 'function') {
+      ctx.resize();
+    } else if (renderer && typeof renderer.setPixelRatio === 'function') {
+      const nextDpr = getTargetDpr();
+      if (ctx.CFG) ctx.CFG.dpr = nextDpr;
+      renderer.setPixelRatio(nextDpr);
       ctx.scheduleResize?.(20);
     }
+    // Trigger immediate MODS/LMK_DETAIL/TreeLOD distance culling sync on preset switch
+    window.__modKey = '';
+    ctx.updateTreeLOD?.(true);
+    if (resetAdj) saveStateNow();
     syncHudPanels();
   }
 
@@ -171,12 +246,12 @@ export function initGtaMode(ctx) {
           const px = _atOut[0] - dz * laneOff;
           const pz = _atOut[1] + dx * laneOff;
           const d2 = (px - targetX) ** 2 + (pz - targetZ) ** 2;
-          if (d2 < bestD2 && !collision.isBuildingBlocked(px, pz, 1.8)) {
+          if (d2 < bestD2 && collision.isClearOfObstacles(px, pz, 1.55)) {
             bestD2 = d2;
             bestX = px;
             bestZ = pz;
             bestYaw = Math.atan2(dx, dz);
-            bestY = collision.getSurfaceY(px, pz);
+            bestY = collision.getSurfaceY(px, pz, false, 0.6);
             bestName = e.r?.n || e.r?.ref || 'Jalan Jakarta';
           }
         }
@@ -231,6 +306,7 @@ export function initGtaMode(ctx) {
     activeVehicle.root.rotation.set(0, veh.yaw, 0);
     audio.setProfile(spec.audioProfile);
     if (playSfx) audio.playDoor(false);
+    saveStateNow();
     syncHudPanels();
   }
 
@@ -244,6 +320,9 @@ export function initGtaMode(ctx) {
     veh.steer = 0;
     veh.pitch = 0;
     veh.roll = 0;
+    veh.suspY = 0;
+    veh.suspVy = 0;
+    veh.slopePitch = 0;
 
     const spec = activeVehicle?.spec || GTA_VEHICLES[selectedVehIdx];
     const side = spec.exitSide || 1.6;
@@ -288,22 +367,25 @@ export function initGtaMode(ctx) {
       const side = spec.exitSide || 1.55;
       let ex = veh.x + lx * side;
       let ez = veh.z + lz * side;
-      if (collision.isBuildingBlocked(ex, ez, 0.55)) {
+      if (!collision.isClearOfObstacles(ex, ez, 0.55)) {
         ex = veh.x - lx * side;
         ez = veh.z - lz * side;
       }
-      if (collision.isBuildingBlocked(ex, ez, 0.55)) {
+      if (!collision.isClearOfObstacles(ex, ez, 0.55)) {
         ex = veh.x;
         ez = veh.z;
       }
       player.x = ex;
       player.z = ez;
-      player.y = collision.getSurfaceY(ex, ez);
+      player.y = collision.getSurfaceY(ex, ez, true, veh.y);
       player.yaw = veh.yaw;
       player.vy = 0;
       player.speed = 0;
       player.grounded = true;
       mode = 'walk';
+      // Auto-Radio OFF whenever stepping out of the vehicle!
+      pendingAutoRadio = false;
+      audio.stopRadio();
       if (playerChar) {
         playerChar.root.visible = true;
         playerChar.root.position.set(player.x, player.y, player.z);
@@ -317,6 +399,10 @@ export function initGtaMode(ctx) {
       if (playerChar) playerChar.root.visible = false;
       if (activeVehicle) activeVehicle.doorOpenTarget = 0.85;
       audio.playDoor(false);
+      // Auto-Radio ON whenever entering the vehicle!
+      userMutedRadio = false;
+      audio.playRadio(savedRadioIdx);
+      pendingAutoRadio = true;
       setTimeout(() => { if (activeVehicle) activeVehicle.doorOpenTarget = 0.0; }, 650);
     }
     orbitYawOffset = 0;
@@ -345,17 +431,67 @@ export function initGtaMode(ctx) {
 
   function enterGtaMode() {
     if (active) return;
+
+    // Restore persisted graphics preset, vehicle, radio station, time & position from localStorage!
+    const saved = qs.has('resetSave') ? null : loadSavedState();
+    if (saved) {
+      if (Number.isInteger(saved.perfIdx) && saved.perfIdx >= 0 && saved.perfIdx < PERF_PRESETS.length) {
+        perfIdx = saved.perfIdx;
+      }
+      if (Number.isInteger(saved.selectedVehIdx) && saved.selectedVehIdx >= 0 && saved.selectedVehIdx < GTA_VEHICLES.length) {
+        selectedVehIdx = saved.selectedVehIdx;
+      }
+      if (Number.isInteger(saved.radioIdx) && saved.radioIdx >= 0 && saved.radioIdx < GTA_RADIO_STATIONS.length) {
+        savedRadioIdx = saved.radioIdx;
+      }
+      if (Number.isInteger(saved.timePresetIdx) && saved.timePresetIdx >= 0 && saved.timePresetIdx < TIME_PRESETS.length) {
+        timePresetIdx = saved.timePresetIdx;
+        ENV.realtime = false;
+        ENV.hour = TIME_PRESETS[timePresetIdx].hour;
+        CITY_SCHED?.update?.(ENV.hour);
+      }
+    }
+
     ensureActors();
     active = true;
     gtaRoot.visible = true;
     document.body.classList.add('gta-mode');
+    hudEl.classList.toggle('touch-on', touchHudEnabled);
 
     // Disable miniature diorama tilt-shift permanently in GTA mode
     if (ctx.focus) ctx.focus.tiltEnabled = false;
 
-    // Default iconic spawn on Jl. Medan Merdeka Selatan beside Monas
-    placeAtLandmark(106.8271, -6.1812);
+    const hasValidSavedPos = saved && Number.isFinite(saved.x) && Number.isFinite(saved.z)
+      && saved.x > ctx.SX0 + 35 && saved.x < ctx.SX1 - 35
+      && saved.z > ctx.SZ0 + 35 && saved.z < ctx.SZ1 - 35;
+
+    if (hasValidSavedPos) {
+      if (collision.isClearOfObstacles(saved.x, saved.z, 1.35)) {
+        veh.x = saved.x;
+        veh.z = saved.z;
+        veh.y = collision.getSurfaceY(saved.x, saved.z, false, 0.6);
+        veh.yaw = Number.isFinite(saved.yaw) ? saved.yaw : 0;
+        veh.speed = 0;
+        currentStreetName = lookupStreetName(veh.x, veh.z);
+        if (activeVehicle) {
+          activeVehicle.root.position.set(veh.x, veh.y, veh.z);
+          activeVehicle.root.rotation.set(0, veh.yaw, 0);
+        }
+      } else {
+        placeAtWorldXZ(saved.x, saved.z);
+      }
+    } else {
+      // Default iconic spawn on Jl. Medan Merdeka Selatan beside Monas
+      placeAtLandmark(106.8271, -6.1812);
+    }
+
     applyPerfPreset(perfIdx);
+
+    // Auto-Radio ON on entering drive mode (retries seamlessly on first user gesture if browser autoplay blocked)
+    if (mode === 'drive' && !userMutedRadio) {
+      audio.playRadio(savedRadioIdx);
+      pendingAutoRadio = true;
+    }
 
     // Pre-set an initial scenic GPS route to Bundaran HI so navigation works immediately!
     gtaMap.drawMinimap(veh.x, veh.z, veh.yaw);
@@ -363,6 +499,7 @@ export function initGtaMode(ctx) {
 
     if (playerChar) playerChar.root.visible = mode === 'walk';
     if (activeVehicle) activeVehicle.root.visible = true;
+    saveStateNow();
     syncHudPanels();
   }
 
@@ -385,6 +522,7 @@ export function initGtaMode(ctx) {
     const tEl = document.getElementById('time');
     if (tEl) tEl.value = String(preset.hour);
     CITY_SCHED?.update?.(ENV.hour);
+    saveStateNow();
     syncHudPanels();
   }
 
@@ -393,7 +531,8 @@ export function initGtaMode(ctx) {
     audio.unlock();
     if (audio.playHorn(spec.audioProfile)) {
       hornFlashTimer = 0.28;
-      collision.emitHornAlert(veh.x, veh.z, veh.yaw);
+      collision.emitHornAlert(veh.x, veh.z, veh.yaw, _hornOut);
+      if (_hornOut.vehBlocked) npcHonkTimer = 0.34;
     }
   }
 
@@ -412,8 +551,28 @@ export function initGtaMode(ctx) {
       <button type="button" class="gta-btn" data-act="map-toggle" id="gta-map-btn">🗺 Map <kbd>M</kbd></button>
       <button type="button" class="gta-btn" data-act="horn">📯 Klakson <kbd>B</kbd></button>
       <button type="button" class="gta-btn" data-act="reset" title="Kembalikan ke aspal terdekat">↺ Jalan <kbd>R</kbd></button>
+      <button type="button" class="gta-btn" data-act="touch-toggle" id="gta-touch-btn" title="Tampilkan / sembunyikan kontrol sentuh HP">🎮</button>
       <span class="gta-sep"></span>
-      <button type="button" class="gta-btn accent" data-act="perf" id="gta-perf-btn" title="Mode Grafik & Performa Web">⚡ Seimbang</button>
+      <button type="button" class="gta-btn accent" data-act="perf" id="gta-perf-btn" title="Mode Grafik & Target 60 FPS">⚡ Medium</button>
+    </div>
+
+    <div class="gta-touch-layer" id="gta-touch-layer" aria-label="Kontrol Sentuh Mobile">
+      <div class="gta-touch-left">
+        <button type="button" class="gta-tbtn" data-tkey="a" aria-label="Belok Kiri">◀</button>
+        <button type="button" class="gta-tbtn" data-tkey="d" aria-label="Belok Kanan">▶</button>
+      </div>
+      <div class="gta-touch-right">
+        <div class="gta-touch-row">
+          <button type="button" class="gta-tbtn mini" data-act="horn" aria-label="Klakson">📯</button>
+          <button type="button" class="gta-tbtn mini" data-act="enter-exit" aria-label="Masuk / Turun">🚗</button>
+          <button type="button" class="gta-tbtn mini" data-act="cam-next" aria-label="Kamera">📷</button>
+          <button type="button" class="gta-tbtn mini" data-tkey="space" aria-label="Drift / Lompat">⚡</button>
+        </div>
+        <div class="gta-touch-row">
+          <button type="button" class="gta-tbtn brake" data-tkey="s" aria-label="Rem / Mundur">REM</button>
+          <button type="button" class="gta-tbtn gas" data-tkey="w" aria-label="Gas / Maju">GAS</button>
+        </div>
+      </div>
     </div>
 
     <div class="gta-popover" id="gta-garage-pop">
@@ -514,6 +673,8 @@ export function initGtaMode(ctx) {
   const ledBtn = hudEl.querySelector('#gta-led-btn');
   const timeBtn = hudEl.querySelector('#gta-time-btn');
   const perfBtn = hudEl.querySelector('#gta-perf-btn');
+  const touchBtn = hudEl.querySelector('#gta-touch-btn');
+  const touchLayer = hudEl.querySelector('#gta-touch-layer');
   const walkBtn = hudEl.querySelector('#gta-walk-btn');
   const driveBtn = hudEl.querySelector('#gta-drive-btn');
   const hintLbl = hudEl.querySelector('#gta-hint-lbl');
@@ -596,7 +757,12 @@ export function initGtaMode(ctx) {
     btn.className = 'gta-radio-row';
     btn.dataset.stIdx = String(i);
     btn.innerHTML = `<span><b>${st.name}</b></span><span style="font-size:11px;color:#94a3b8">${st.freq}</span>`;
-    btn.addEventListener('click', () => audio.playRadio(i));
+    btn.addEventListener('click', () => {
+      userMutedRadio = false;
+      savedRadioIdx = i;
+      audio.playRadio(i);
+      saveStateNow();
+    });
     radioList.appendChild(btn);
   }
 
@@ -624,6 +790,7 @@ export function initGtaMode(ctx) {
     ledBtn.innerHTML = `💡 ${headlightsMode === 'auto' ? 'Auto' : headlightsMode === 'on' ? 'ON' : 'OFF'} <kbd>L</kbd>`;
     timeBtn.textContent = `☀ ${TIME_PRESETS[timePresetIdx]?.label || 'Waktu'}`;
     perfBtn.textContent = `⚡ ${PERF_PRESETS[perfIdx].label}`;
+    if (touchBtn) touchBtn.classList.toggle('active', touchHudEnabled);
     streetLbl.textContent = currentStreetName;
 
     const cards = garageGrid.children;
@@ -633,6 +800,8 @@ export function initGtaMode(ctx) {
   }
 
   audio.onRadioChange((snap) => {
+    if (Number.isInteger(snap.index)) savedRadioIdx = snap.index;
+    if (snap.playing) pendingAutoRadio = false;
     radioStatusEl.textContent = snap.status;
     radioPlayBtn.textContent = snap.playing ? 'Stop Radio' : 'Putar Radio';
     radioTopBtn.classList.toggle('active', snap.playing);
@@ -643,13 +812,51 @@ export function initGtaMode(ctx) {
     }
   });
 
+  // Multi-touch virtual buttons for Mobile / Capacitor (zero interference with desktop keyboard!)
+  if (touchLayer) {
+    const activeTouchPtrs = new Map();
+    const bindTouchStart = (e) => {
+      const btn = e.target?.closest?.('[data-tkey]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      audio.unlock();
+      ensureAutoRadioOnGesture();
+      const tk = btn.dataset.tkey;
+      touchKeys[tk] = true;
+      btn.classList.add('pressed');
+      activeTouchPtrs.set(e.pointerId, { tk, btn });
+      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+    };
+    const bindTouchEnd = (e) => {
+      const rec = activeTouchPtrs.get(e.pointerId);
+      if (!rec) return;
+      activeTouchPtrs.delete(e.pointerId);
+      rec.btn.classList.remove('pressed');
+      let stillHeld = false;
+      for (const other of activeTouchPtrs.values()) {
+        if (other.tk === rec.tk) { stillHeld = true; break; }
+      }
+      if (!stillHeld) touchKeys[rec.tk] = false;
+    };
+    scope.trackListener(touchLayer, 'pointerdown', bindTouchStart);
+    scope.trackListener(touchLayer, 'pointerup', bindTouchEnd);
+    scope.trackListener(touchLayer, 'pointercancel', bindTouchEnd);
+  }
+
   scope.trackListener(hudEl, 'click', (e) => {
     const btn = e.target?.closest?.('[data-act]');
     if (!btn) return;
     audio.unlock();
+    ensureAutoRadioOnGesture();
     const act = btn.dataset.act;
     if (act === 'time') cycleTimePreset();
     else if (act === 'perf') applyPerfPreset(perfIdx + 1);
+    else if (act === 'touch-toggle') {
+      touchHudEnabled = !touchHudEnabled;
+      hudEl.classList.toggle('touch-on', touchHudEnabled);
+      syncHudPanels();
+    }
     else if (act === 'enter-exit') toggleEnterExit();
     else if (act === 'lights') cycleHeadlights();
     else if (act === 'horn') triggerHorn();
@@ -672,9 +879,14 @@ export function initGtaMode(ctx) {
       closePopovers();
       if (open) radioPop.classList.add('open');
     } else if (act === 'close-pop') closePopovers();
-    else if (act === 'radio-toggle') audio.toggleRadio();
-    else if (act === 'radio-prev') audio.prevRadio();
-    else if (act === 'radio-next') audio.nextRadio();
+    else if (act === 'radio-toggle') {
+      const playing = audio.toggleRadio();
+      userMutedRadio = !playing;
+      pendingAutoRadio = false;
+      saveStateNow();
+    }
+    else if (act === 'radio-prev') { userMutedRadio = false; audio.prevRadio(); saveStateNow(); }
+    else if (act === 'radio-next') { userMutedRadio = false; audio.nextRadio(); saveStateNow(); }
     else if (act === 'mode-walk') setPlayMode('walk');
     else if (act === 'mode-drive') setPlayMode('drive');
     else if (act === 'cam-prev') cycleCameraMode(-1);
@@ -686,6 +898,7 @@ export function initGtaMode(ctx) {
   scope.trackListener(window, 'keydown', (e) => {
     if (!active || isTextInput(e.target)) return;
     audio.unlock();
+    ensureAutoRadioOnGesture();
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (k === ' ' || e.code === 'Space') {
@@ -707,7 +920,12 @@ export function initGtaMode(ctx) {
     else if (k === 'v') cycleCameraMode(1);
     else if (k === 'l') cycleHeadlights();
     else if (k === 'b') triggerHorn();
-    else if (k === 'y') audio.toggleRadio();
+    else if (k === 'y') {
+      const playing = audio.toggleRadio();
+      userMutedRadio = !playing;
+      pendingAutoRadio = false;
+      saveStateNow();
+    }
     else if (k === 'r') placeAtWorldXZ(mode === 'drive' ? veh.x : player.x, mode === 'drive' ? veh.z : player.z);
   });
 
@@ -719,12 +937,25 @@ export function initGtaMode(ctx) {
 
   scope.trackListener(window, 'blur', () => {
     for (const k in keys) keys[k] = false;
+    for (const k in touchKeys) touchKeys[k] = false;
     orbitDragActive = false;
+    saveStateNow();
+  });
+
+  scope.trackListener(window, 'pagehide', () => saveStateNow());
+  scope.trackListener(document, 'visibilitychange', () => {
+    if (document.hidden) {
+      saveStateNow();
+      audio.setMuted(true);
+    } else if (active) {
+      audio.setMuted(false);
+    }
   });
 
   function onPointerDown(e) {
     if (!active) return false;
     audio.unlock();
+    ensureAutoRadioOnGesture();
     orbitDragActive = true;
     orbitPointerId = e.pointerId;
     orbitLastX = e.clientX;
@@ -774,27 +1005,47 @@ export function initGtaMode(ctx) {
     const sdt = Math.min(0.05, Math.max(0.001, dt));
     const spec = activeVehicle.spec;
     hornFlashTimer = Math.max(0, hornFlashTimer - sdt);
+    collision.stepDestructibles(sdt);
 
-    // Track live FPS & auto-governor keeping frame rate >= 40 FPS smoothly
+    if (npcHonkTimer > 0) {
+      npcHonkTimer -= sdt;
+      if (npcHonkTimer <= 0) {
+        npcHonkTimer = 0;
+        audio.playNpcHorn(11);
+      }
+    }
+
+    // Track REAL wall-clock FPS + smooth Dynamic Resolution Scaling (DRS) targeting >= 60 FPS on Medium without changing any object/shape!
+    const nowWallMs = performance.now();
+    if (!fpsLastMs) fpsLastMs = nowWallMs;
     fpsCount++;
-    fpsAccum += sdt;
-    if (fpsAccum >= 0.5) {
-      fpsVal = Math.round(fpsCount / fpsAccum);
+    const wallElapsedMs = nowWallMs - fpsLastMs;
+    if (wallElapsedMs >= 650) {
+      fpsVal = Math.round((fpsCount * 1000) / Math.max(1, wallElapsedMs));
       fpsCount = 0;
-      fpsAccum = 0;
-      if (fpsVal < 38) {
-        lowFpsStreak++;
-        if (lowFpsStreak >= 3) {
-          lowFpsStreak = 0;
-          if (perfIdx > 0) {
-            applyPerfPreset(perfIdx - 1, true);
-          } else if (dprScaleAdj > 0.78) {
-            dprScaleAdj = Math.max(0.75, dprScaleAdj - 0.1);
-            applyPerfPreset(0, false);
+      fpsLastMs = nowWallMs;
+      const p = PERF_PRESETS[perfIdx];
+      if (perfIdx <= 1) {
+        if (fpsVal < 54) {
+          lowFpsStreak++;
+          highFpsStreak = 0;
+          if (lowFpsStreak >= 2 && p.dprCap * dprScaleAdj > p.dprMin + 0.01) {
+            lowFpsStreak = 0;
+            dprScaleAdj = Math.max(p.dprMin / p.dprCap, dprScaleAdj - 0.10);
+            applyPerfPreset(perfIdx, false);
           }
+        } else if (fpsVal >= 59 && dprScaleAdj < 0.99) {
+          highFpsStreak++;
+          lowFpsStreak = 0;
+          if (highFpsStreak >= 6) {
+            highFpsStreak = 0;
+            dprScaleAdj = Math.min(1.0, dprScaleAdj + 0.06);
+            applyPerfPreset(perfIdx, false);
+          }
+        } else {
+          lowFpsStreak = 0;
+          highFpsStreak = 0;
         }
-      } else {
-        lowFpsStreak = 0;
       }
     }
 
@@ -805,17 +1056,18 @@ export function initGtaMode(ctx) {
     }
 
     if (mode === 'drive' && !gtaMap.isFullOpen()) {
-      const fwdIn = (keys.w || keys.arrowup) ? 1 : 0;
-      const revIn = (keys.s || keys.arrowdown) ? 1 : 0;
-      const leftIn = (keys.a || keys.arrowleft) ? 1 : 0;
-      const rightIn = (keys.d || keys.arrowright) ? 1 : 0;
-      const handbrake = Boolean(keys.space);
+      const fwdIn = (keys.w || keys.arrowup || touchKeys.w) ? 1 : 0;
+      const revIn = (keys.s || keys.arrowdown || touchKeys.s) ? 1 : 0;
+      const leftIn = (keys.a || keys.arrowleft || touchKeys.a) ? 1 : 0;
+      const rightIn = (keys.d || keys.arrowright || touchKeys.d) ? 1 : 0;
+      const handbrake = Boolean(keys.space || touchKeys.space);
 
       const steerInput = leftIn - rightIn;
       const speedAbs = Math.abs(veh.speed);
-      const steerSens = THREE.MathUtils.lerp(1.0, 0.42, Math.min(1, speedAbs / Math.max(12, spec.maxSpeed)));
+      const grip = spec.grip || 1.0;
+      const steerSens = THREE.MathUtils.lerp(1.0, 0.40 / Math.max(0.85, grip * 0.92), Math.min(1, speedAbs / Math.max(12, spec.maxSpeed)));
       const targetSteer = steerInput * 0.56 * steerSens;
-      veh.steer += (targetSteer - veh.steer) * Math.min(1, sdt * 10.5);
+      veh.steer += (targetSteer - veh.steer) * Math.min(1, sdt * (9.5 * grip));
 
       let braking = false;
       let accelDelta = 0;
@@ -855,7 +1107,7 @@ export function initGtaMode(ctx) {
       if (Math.abs(veh.speed) > 0.12) {
         const moveSign = veh.speed >= 0 ? 1 : -1;
         const lowSpeedFactor = Math.min(1, Math.abs(veh.speed) / 4.2);
-        const driftBoost = handbrake && Math.abs(veh.speed) > 6 ? 1.42 : 1.0;
+        const driftBoost = handbrake && Math.abs(veh.speed) > 6 ? (spec.driftBoost || 1.40) : 1.0;
         veh.yaw = wrapAngle(veh.yaw + veh.steer * spec.turnRate * lowSpeedFactor * driftBoost * moveSign * sdt);
       }
 
@@ -864,82 +1116,155 @@ export function initGtaMode(ctx) {
       let nx = veh.x + fx * veh.speed * sdt;
       let nz = veh.z + fz * veh.speed * sdt;
       const preImpactSpeed = Math.abs(veh.speed);
+      const isMovingVeh = preImpactSpeed > 0.02 || fwdIn !== 0 || revIn !== 0;
       let anyCrash = false;
+      let crashMaterial = 'vehicle';
 
-      // 1) Solid Building OBB Collision (7-point sampling + axis slide)
-      if (!collision.isVehicleBuildingBlocked(nx, nz, veh.yaw, spec.hw, spec.hl)) {
-        veh.x = nx;
-        veh.z = nz;
-      } else {
-        const okX = !collision.isVehicleBuildingBlocked(nx, veh.z, veh.yaw, spec.hw, spec.hl);
-        const okZ = !collision.isVehicleBuildingBlocked(veh.x, nz, veh.yaw, spec.hw, spec.hl);
-        if (okX) {
+      // 1) Solid Building OBB Collision (7-point sampling + axis slide; skip redundant check when fully parked!)
+      if (isMovingVeh) {
+        if (!collision.isVehicleBuildingBlocked(nx, nz, veh.yaw, spec.hw, spec.hl)) {
           veh.x = nx;
-          veh.speed *= 0.52;
-        } else if (okZ) {
           veh.z = nz;
-          veh.speed *= 0.52;
         } else {
-          veh.x -= fx * Math.sign(veh.speed || 1) * 0.22;
-          veh.z -= fz * Math.sign(veh.speed || 1) * 0.22;
-          veh.speed = -veh.speed * 0.25;
+          const okX = !collision.isVehicleBuildingBlocked(nx, veh.z, veh.yaw, spec.hw, spec.hl);
+          const okZ = !collision.isVehicleBuildingBlocked(veh.x, nz, veh.yaw, spec.hw, spec.hl);
+          if (okX) {
+            veh.x = nx;
+            veh.speed *= 0.52;
+          } else if (okZ) {
+            veh.z = nz;
+            veh.speed *= 0.52;
+          } else {
+            veh.x -= fx * Math.sign(veh.speed || 1) * 0.22;
+            veh.z -= fz * Math.sign(veh.speed || 1) * 0.22;
+            veh.speed = -veh.speed * 0.25;
+          }
+          anyCrash = true;
+          crashMaterial = 'wall';
         }
-        anyCrash = true;
       }
 
-      // 2) Solid 3D Wall/Fence Raycast (bespoke fences/pagar/walls outside OSM footprints)
+      // 2) Solid 3D Wall/Fence Raycast (only when moving to save CPU!)
       const carRad = Math.max(0.80, spec.hw * 0.96);
-      collision.resolveWallRaycast(veh.x, veh.y, veh.z, veh.yaw, carRad, _colOut);
-      if (_colOut.hit) {
-        veh.x = _colOut.x;
-        veh.z = _colOut.z;
-        veh.speed *= 0.42;
-        anyCrash = true;
-      }
-
-      // 3) Solid Tree Trunks, Lamp Poles, Bollards, Fences & Parked Vehicles Collision
-      collision.resolveStaticProps(veh.x, veh.z, carRad, _colOut);
-      if (_colOut.hit) {
-        if (!collision.isBuildingBlocked(_colOut.x, _colOut.z, carRad * 0.7)) {
+      if (preImpactSpeed > 0.08) {
+        collision.resolveWallRaycast(veh.x, veh.y, veh.z, veh.yaw, carRad, _colOut, veh.speed >= 0 ? 1 : -1);
+        if (_colOut.hit) {
           veh.x = _colOut.x;
           veh.z = _colOut.z;
+          veh.speed *= 0.42;
+          anyCrash = true;
+          crashMaterial = 'wall';
         }
-        veh.speed *= 0.45;
-        anyCrash = true;
       }
 
-      // 4) Solid Live AI Traffic Collision (exact VMESH world transforms + AI braking)
-      collision.resolveAiTraffic(veh.x, veh.y, veh.z, carRad + 0.18, true, _colOut);
-      if (_colOut.hit) {
-        if (!collision.isBuildingBlocked(_colOut.x, _colOut.z, carRad * 0.7)) {
+      // 3) Solid Trees, Fences/Pagar, Bollards, Parked Cars & DESTRUCTIBLE Utility/Lamp Poles (front bumper + center!)
+      if (isMovingVeh) {
+        _propOpts.isVehicle = true;
+        _propOpts.speed = preImpactSpeed;
+        _propOpts.vx = fx * veh.speed;
+        _propOpts.vz = fz * veh.speed;
+        const bumperOff = Math.max(0.6, (spec.hl || 2.2) * 0.56) * (veh.speed >= 0 ? 1 : -1);
+        const bx = veh.x + fx * bumperOff;
+        const bz = veh.z + fz * bumperOff;
+        collision.resolveStaticProps(bx, bz, carRad * 0.92, _colOut, _propOpts);
+        if (_colOut.poleBroken) {
+          veh.speed *= 0.80;
+          veh.suspVy -= 0.75;
+          audio.playCrash(Math.min(1, Math.max(0.62, preImpactSpeed / 15)), 'pole');
+        }
+        if (_colOut.hit) {
+          const pushX = _colOut.x - bx;
+          const pushZ = _colOut.z - bz;
+          if (!collision.isBuildingBlocked(veh.x + pushX, veh.z + pushZ, carRad * 0.7)) {
+            veh.x += pushX;
+            veh.z += pushZ;
+          }
+          veh.speed *= 0.45;
+          anyCrash = true;
+          crashMaterial = _colOut.material || 'wall';
+        }
+        collision.resolveStaticProps(veh.x, veh.z, carRad, _colOut, _propOpts);
+        if (_colOut.poleBroken) {
+          veh.speed *= 0.80;
+          veh.suspVy -= 0.75;
+          audio.playCrash(Math.min(1, Math.max(0.62, preImpactSpeed / 15)), 'pole');
+        }
+        if (_colOut.hit) {
+          if (!collision.isBuildingBlocked(_colOut.x, _colOut.z, carRad * 0.7)) {
+            veh.x = _colOut.x;
+            veh.z = _colOut.z;
+          }
+          veh.speed *= 0.45;
+          anyCrash = true;
+          crashMaterial = _colOut.material || 'wall';
+        }
+      }
+
+      // 4) Solid Live AI Traffic Collision (every frame when driving, 30Hz when parked)
+      if (isMovingVeh || ((ctx.state.frame || 0) & 1) === 0) {
+        collision.resolveAiTraffic(veh.x, veh.y, veh.z, carRad + 0.18, true, _colOut);
+        if (_colOut.hit) {
+          if (!collision.isBuildingBlocked(_colOut.x, _colOut.z, carRad * 0.7)) {
+            veh.x = _colOut.x;
+            veh.z = _colOut.z;
+          }
+          veh.speed *= 0.35;
+          anyCrash = true;
+          crashMaterial = 'vehicle';
+        }
+      }
+
+      // 5) Solid Pedestrian / NPC Interaction + Fast-Approach Dodge Awareness
+      if (isMovingVeh || ((ctx.state.frame || 0) & 1) === 1) {
+        collision.resolvePedestrians(veh.x, veh.y, veh.z, carRad + 0.12, true, preImpactSpeed, _colOut);
+        if (_colOut.hit) {
           veh.x = _colOut.x;
           veh.z = _colOut.z;
+          veh.speed *= 0.78;
         }
-        veh.speed *= 0.35;
-        anyCrash = true;
+      }
+      warnPedTimer += sdt;
+      if (warnPedTimer >= 0.10) {
+        warnPedTimer = 0;
+        if (preImpactSpeed > 8.5) collision.warnApproachingPeds(veh.x, veh.z, veh.yaw, preImpactSpeed);
       }
 
-      // 5) Solid Pedestrian / NPC Interaction (ctx.PEDS — never drives through NPCs!)
-      collision.resolvePedestrians(veh.x, veh.y, veh.z, carRad + 0.12, true, preImpactSpeed, _colOut);
-      if (_colOut.hit) {
-        veh.x = _colOut.x;
-        veh.z = _colOut.z;
-        veh.speed *= 0.78;
+      if (anyCrash && preImpactSpeed > 3.2) {
+        audio.playCrash(Math.min(1, preImpactSpeed / 19), crashMaterial);
       }
 
-      if (anyCrash && preImpactSpeed > 3.6) {
-        audio.playCrash(Math.min(1, preImpactSpeed / 20));
+      // Anti-mendem 2-axle road/curb/ramp grounding + spring-damper suspension response!
+      collision.sampleVehicleGround(veh.x, veh.z, veh.yaw, spec.hl, veh.y, _gndOut);
+      const targetY = _gndOut.y;
+      if (!Number.isFinite(veh.y) || Math.abs(targetY - veh.y) > 1.5) {
+        veh.y = targetY;
+        veh.suspY = 0;
+        veh.suspVy = 0;
+      } else {
+        const deltaY = targetY - veh.y;
+        // Climb curbs/ramps crisply so tires never clip underground; inject gentle vertical suspension impulse
+        const followRate = deltaY > 0 ? 28 : 16;
+        const prevY = veh.y;
+        veh.y += deltaY * Math.min(1, sdt * followRate);
+        if (veh.y < targetY - 0.015) veh.y = targetY - 0.015;
+        const stepBump = veh.y - prevY;
+        if (Math.abs(stepBump) > 0.004) {
+          veh.suspVy -= stepBump * 16;
+        }
+        const kStiff = spec.suspStiff || 32;
+        const kDamp = spec.suspDamp || 6.8;
+        const suspAcc = -kStiff * veh.suspY - kDamp * veh.suspVy;
+        veh.suspVy += suspAcc * sdt;
+        veh.suspY = THREE.MathUtils.clamp(veh.suspY + veh.suspVy * sdt, -0.045, 0.085);
       }
+      veh.slopePitch += (_gndOut.slopePitch - veh.slopePitch) * Math.min(1, sdt * 10);
 
-      // Smooth suspension-tracked road/sidewalk surface elevation (fixes sinking!)
-      const targetY = collision.getSurfaceY(veh.x, veh.z);
-      if (!Number.isFinite(veh.y) || Math.abs(targetY - veh.y) > 1.5) veh.y = targetY;
-      else veh.y += (targetY - veh.y) * Math.min(1, sdt * 18);
-
-      const pitchGoal = THREE.MathUtils.clamp(-accelDelta * 0.0022, -0.045, 0.045);
+      const pitchMul = spec.bodyPitchMul || 1.0;
+      const rollMul = spec.bodyRollMul || 1.0;
+      const pitchGoal = THREE.MathUtils.clamp(-accelDelta * 0.0022 * pitchMul, -0.055, 0.055) + veh.slopePitch;
       const rollGoal = spec.isMoto
         ? THREE.MathUtils.clamp(-veh.steer * Math.min(1, Math.abs(veh.speed) / 14) * 0.55, -0.34, 0.34)
-        : THREE.MathUtils.clamp(veh.steer * Math.min(1, Math.abs(veh.speed) / 18) * 0.095, -0.07, 0.07);
+        : THREE.MathUtils.clamp(veh.steer * Math.min(1, Math.abs(veh.speed) / 18) * 0.095 * rollMul, -0.09, 0.09);
       veh.pitch += (pitchGoal - veh.pitch) * Math.min(1, sdt * 8);
       veh.roll += (rollGoal - veh.roll) * Math.min(1, sdt * 9);
 
@@ -957,6 +1282,7 @@ export function initGtaMode(ctx) {
 
       activeVehicle.root.position.set(veh.x, veh.y, veh.z);
       activeVehicle.root.rotation.set(0, veh.yaw, 0);
+      activeVehicle.chassisPivot.position.y = Math.max(0, veh.suspY);
       activeVehicle.chassisPivot.rotation.set(veh.pitch, 0, veh.roll);
       // Keep main character visibly seated inside cabin gripping steering wheel / handlebars!
       activeVehicle.updateSeatedDriver(CAMERA_MODES[camModeIdx]?.id !== 'hood', veh.steer);
@@ -997,8 +1323,8 @@ export function initGtaMode(ctx) {
         }
       }
 
-      const fwdIn = ((keys.w || keys.arrowup) ? 1 : 0) - ((keys.s || keys.arrowdown) ? 1 : 0);
-      const sideIn = ((keys.d || keys.arrowright) ? 1 : 0) - ((keys.a || keys.arrowleft) ? 1 : 0);
+      const fwdIn = ((keys.w || keys.arrowup || touchKeys.w) ? 1 : 0) - ((keys.s || keys.arrowdown || touchKeys.s) ? 1 : 0);
+      const sideIn = ((keys.d || keys.arrowright || touchKeys.d) ? 1 : 0) - ((keys.a || keys.arrowleft || touchKeys.a) ? 1 : 0);
       const sprint = Boolean(keys.shift);
 
       const camYaw = player.yaw + orbitYawOffset;
@@ -1055,9 +1381,9 @@ export function initGtaMode(ctx) {
           player.z = vz + (vdz / vd) * vMinR;
         }
       }
-      // 2) Bespoke walls & fences (skip raycast while climbing Halte ramp/deck so railings/canopy frames don't trap stairs)
-      if (!curOnTransit) {
-        collision.resolveWallRaycast(player.x, player.y, player.z, player.yaw, pRad, _colOut);
+      // 2) Bespoke walls & fences (only when moving & not climbing Halte ramp/deck)
+      if (!curOnTransit && player.speed > 0.08) {
+        collision.resolveWallRaycast(player.x, player.y, player.z, player.yaw, pRad, _colOut, 1);
         if (_colOut.hit) {
           player.x = _colOut.x;
           player.z = _colOut.z;
@@ -1082,7 +1408,7 @@ export function initGtaMode(ctx) {
         player.z = _colOut.z;
       }
 
-      if (keys.space && player.grounded) {
+      if ((keys.space || touchKeys.space) && player.grounded) {
         player.vy = 6.2;
         player.grounded = false;
       }
@@ -1096,7 +1422,8 @@ export function initGtaMode(ctx) {
           player.grounded = true;
         }
       } else {
-        player.y += (surfY - player.y) * Math.min(1, sdt * 20);
+        player.y += (surfY - player.y) * Math.min(1, sdt * 24);
+        if (player.y < surfY - 0.01) player.y = surfY;
       }
 
       if (playerChar) {
@@ -1117,24 +1444,40 @@ export function initGtaMode(ctx) {
     const focusYaw = mode === 'drive' ? veh.yaw : player.yaw;
     CAM.cur.x = CAM.goal.x = focusX;
     CAM.cur.z = CAM.goal.z = focusZ;
-    CAM.cur.zoom = CAM.goal.zoom = perfIdx === 0 ? 2.8 : 3.5;
+    CAM.cur.zoom = CAM.goal.zoom = PERF_PRESETS[perfIdx].zoom || 2.65;
     CAM.cur.proj = CAM.goal.proj = CAM.projLin = 1.0;
 
-    // Redraw GTA V Minimap Radar at ~20 Hz (super light 0.1ms blit!)
+    // Redraw GTA V Minimap Radar at ~10 Hz when moving/turning (zero wasted 2D canvas blits when stationary!)
     mapTimer += sdt;
-    if (mapTimer >= 0.05) {
+    if (mapTimer >= 0.10) {
       mapTimer = 0;
-      gtaMap.drawMinimap(focusX, focusZ, focusYaw);
+      if (Math.abs(focusX - lastMapX) > 0.25 || Math.abs(focusZ - lastMapZ) > 0.25 || Math.abs(focusYaw - lastMapYaw) > 0.015) {
+        lastMapX = focusX;
+        lastMapZ = focusZ;
+        lastMapYaw = focusYaw;
+        gtaMap.drawMinimap(focusX, focusZ, focusYaw);
+      }
     }
 
     streetTimer += sdt;
-    if (streetTimer >= 0.4) {
+    if (streetTimer >= 0.5) {
       streetTimer = 0;
-      const nextSt = lookupStreetName(focusX, focusZ);
-      if (nextSt !== currentStreetName) {
-        currentStreetName = nextSt;
-        streetLbl.textContent = currentStreetName;
+      if (Math.hypot(focusX - lastStreetX, focusZ - lastStreetZ) > 8) {
+        lastStreetX = focusX;
+        lastStreetZ = focusZ;
+        const nextSt = lookupStreetName(focusX, focusZ);
+        if (nextSt !== currentStreetName) {
+          currentStreetName = nextSt;
+          streetLbl.textContent = currentStreetName;
+        }
       }
+    }
+
+    // Periodic throttled auto-save of position & settings (every 3.5s)
+    saveTimer += sdt;
+    if (saveTimer >= 3.5) {
+      saveTimer = 0;
+      saveStateNow();
     }
 
     hudTimer += sdt;
@@ -1149,6 +1492,9 @@ export function initGtaMode(ctx) {
       }
       clockLbl.textContent = fmtWib(ENV.hour);
       fpsLbl.textContent = `${fpsVal} fps`;
+      const dcNow = ctx.renderPass?.lastCalls ?? renderer?.info?.render?.calls ?? 0;
+      const triK = Math.round((ctx.renderPass?.lastTris ?? renderer?.info?.render?.triangles ?? 0) / 1000);
+      fpsLbl.title = `${PERF_PRESETS[perfIdx].label} · ${dcNow} DC · ${triK}K tris · DPR ${(ctx.CFG?.dpr || 1).toFixed(2)}`;
     }
   }
 
@@ -1237,6 +1583,8 @@ export function initGtaMode(ctx) {
   }
 
   scope.trackCleanup(() => {
+    saveStateNow();
+    gtaMap.dispose();
     audio.dispose();
     if (playerChar) playerChar.dispose();
     for (const v of vehicleCache.values()) v.dispose();
@@ -1250,40 +1598,85 @@ export function initGtaMode(ctx) {
     get active() { return active; },
     get mode() { return mode; },
     get perfPreset() { return PERF_PRESETS[perfIdx]; },
+    getTargetDpr,
     root: gtaRoot,
     enter: enterGtaMode,
     setMode: setPlayMode,
     selectVehicle,
     teleport: placeAtLandmark,
+    placeAtWorldXZ,
     setMapOpen,
     setDestinationByPoi: (id) => gtaMap.setDestinationByPoi(id),
     setPerfPreset: applyPerfPreset,
     cycleCamera: cycleCameraMode,
     triggerHorn,
-    toggleRadio: () => audio.toggleRadio(),
+    toggleRadio: () => {
+      const playing = audio.toggleRadio();
+      userMutedRadio = !playing;
+      pendingAutoRadio = false;
+      saveStateNow();
+      return playing;
+    },
+    setTouchHud: (on) => {
+      touchHudEnabled = !!on;
+      hudEl.classList.toggle('touch-on', touchHudEnabled);
+      syncHudPanels();
+    },
+    findNearestPole: (clearOnly = true, forwardOnly = false) => {
+      const yaw = mode === 'drive' ? veh.yaw : player.yaw;
+      return collision.findNearestPole(
+        mode === 'drive' ? veh.x : player.x,
+        mode === 'drive' ? veh.z : player.z,
+        150,
+        clearOnly,
+        Math.sin(yaw),
+        Math.cos(yaw),
+        forwardOnly ? 0.55 : -2,
+      );
+    },
+    getSurfaceY: (x, z, ped = false) => collision.getSurfaceY(x, z, ped, mode === 'drive' ? veh.y : player.y),
     step,
     applyCamera,
     onPointerDown,
     onPointerMove,
     onPointerUp,
     onWheel,
-    getState: () => ({
-      active,
-      mode,
-      perf: PERF_PRESETS[perfIdx].label,
-      vehicleId: GTA_VEHICLES[selectedVehIdx].id,
-      vehicleReady: !!activeVehicle?.ready,
-      wheelCount: activeVehicle?.wheels?.length || 0,
-      driverReady: !!activeVehicle?.driverRig?.ready,
-      driverVisible: !!activeVehicle?.seatedDriver?.visible,
-      playerReady: !!playerChar?.ready,
-      pos: mode === 'drive' ? [veh.x, veh.y, veh.z] : [player.x, player.y, player.z],
-      speedKmh: Math.round(Math.abs(veh.speed) * 3.6),
-      street: currentStreetName,
-      cameraMode: CAMERA_MODES[camModeIdx].id,
-      gpsDest: gtaMap.getDestination()?.label || null,
-      fps: fpsVal,
-    }),
+    getState: () => {
+      const rState = audio.getRadioState();
+      const sfx = audio.getSfxStats();
+      return {
+        active,
+        mode,
+        perf: PERF_PRESETS[perfIdx].label,
+        vehicleId: GTA_VEHICLES[selectedVehIdx].id,
+        vehicleReady: !!activeVehicle?.ready,
+        wheelCount: activeVehicle?.wheels?.length || 0,
+        driverReady: !!activeVehicle?.driverRig?.ready,
+        driverVisible: !!activeVehicle?.seatedDriver?.visible,
+        playerReady: !!playerChar?.ready,
+        pos: mode === 'drive' ? [veh.x, veh.y, veh.z] : [player.x, player.y, player.z],
+        speedKmh: Math.round(Math.abs(veh.speed) * 3.6),
+        street: currentStreetName,
+        cameraMode: CAMERA_MODES[camModeIdx].id,
+        gpsDest: gtaMap.getDestination()?.label || null,
+        gpsWorkerReady: gtaMap.isWorkerReady(),
+        radioPlaying: rState.playing,
+        radioStation: rState.station?.name || null,
+        radioIndex: rState.index,
+        destroyedPoles: collision.getDestroyedPoleCount(),
+        lastCrashMaterial: sfx.lastCrashMaterial,
+        lastCrashCount: sfx.lastCrashCount,
+        trafficCount: ctx.VEH?.length || 0,
+        pedCount: ctx.PEDS?.length || 0,
+        touchHudActive: touchHudEnabled,
+        renderBackend: ctx.renderBackend?.status?.scene || 'webgl2',
+        webgpuAvailable: typeof navigator !== 'undefined' && Boolean(navigator.gpu),
+        fps: fpsVal,
+        calls: ctx.renderPass?.lastCalls ?? renderer?.info?.render?.calls ?? 0,
+        tris: ctx.renderPass?.lastTris ?? renderer?.info?.render?.triangles ?? 0,
+        dpr: ctx.CFG?.dpr ?? 1,
+      };
+    },
   };
 
   ctx.gta = api;

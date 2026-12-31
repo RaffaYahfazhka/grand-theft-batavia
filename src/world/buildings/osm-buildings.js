@@ -227,9 +227,13 @@ export function createMobileBldgStreamer({ ctx, chunks, baseLoadR, maxLoadR, max
   let retire = null;
   const publish = (ch, g) => {
     if (!g) { ch.ops.length = 0; return; }
+    if (!g.boundingSphere) g.computeBoundingSphere();
     const m = new THREE.Mesh(g, bm);
     m.castShadow = m.receiveShadow = true;
     m.visible = (ctx.CEL?.cur || 0) <= 0.35 && !ctx.state._inLod2Overview;
+    m.userData._cx = ch.tx;
+    m.userData._cz = ch.tz;
+    m.userData._r = g.boundingSphere ? g.boundingSphere.radius : cellSize * 0.78;
     m.updateMatrixWorld(true);
     m.matrixAutoUpdate = false;
     // A multi-frame replay may be cancelled by a teleport. Only release
@@ -2985,12 +2989,21 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
     const cx0 = _initCx, cz0 = _initCz;
     const CH = CH_INIT;
     const keepCpuPick = false;
-    const attachGeo = (key,g) => {
+    const attachGeo = (key, g, tx = NaN, tz = NaN) => {
       if (!g) return;
+      if (!g.boundingSphere) g.computeBoundingSphere();
       attachCpuDropOnUpload(g, keepCpuPick);
       const m = new THREE.Mesh(g, bm);
       m.castShadow = m.receiveShadow = true;
       m.visible = (ctx.CEL?.cur || 0) <= 0.35 && !ctx.state._inLod2Overview;
+      if (Number.isFinite(tx) && Number.isFinite(tz)) {
+        m.userData._cx = tx;
+        m.userData._cz = tz;
+      } else if (g.boundingSphere) {
+        m.userData._cx = g.boundingSphere.center.x;
+        m.userData._cz = g.boundingSphere.center.z;
+      }
+      m.userData._r = g.boundingSphere ? g.boundingSphere.radius : CH * 0.78;
       m.updateMatrixWorld(true);
       m.matrixAutoUpdate = false;
       lod.register(key,'near',m);
@@ -3011,13 +3024,13 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
       const chunks = [];
       let totalOps = 0;
       for (const [ck, lazy] of Bk) {
+        const [ix, iz] = ck.split(',').map(Number);
+        const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
         if (!lazy._isLazy) {
-          attachGeo(ck,lazy.build());
+          attachGeo(ck, lazy.build(), tx, tz);
           continue;
         }
         if (!lazy.ops.length) continue;
-        const [ix, iz] = ck.split(',').map(Number);
-        const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
         chunks.push({ ck, tx, tz, ops: lazy.ops, mesh: null, lastFrame: 0 });
         totalOps += lazy.ops.length;
       }
@@ -3033,11 +3046,11 @@ const LENGGANG_IDS = new Set(['w1160194171', 'w1160194172', 'w1160194174']);
         const [ix, iz] = ck.split(',').map(Number);
         const tx = SX0 + (ix + 0.5) * CH, tz = SZ0 + (iz + 0.5) * CH;
         if (!item._isLazy) {
-          attachGeo(ck,item.build());
+          attachGeo(ck, item.build(), tx, tz);
         } else if (item.ops.length) {
           const ops = item.ops;
           ctx.tileStream.enqueueTask(`bldg:${ck}`, tx, tz, CH * 0.72,
-            createBuildingReplay(ops, GB, _kParapetGb, _kHipGb, g => attachGeo(ck,g), () => {}));
+            createBuildingReplay(ops, GB, _kParapetGb, _kHipGb, g => attachGeo(ck, g, tx, tz), () => {}));
         }
       }
       Bk.clear();

@@ -360,20 +360,21 @@ export async function initTrainsPedsLife(ctx) {
       humanSim.resetDisasterStates?.();
     }
 
+    const gtaLeanPed = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1 && !hasDis);
     _macroAcc += simDt;
     // Advance bounded route/peak work on pedestrian ticks, not just the 450 ms macro clock.
-    if (dt === 0 || _macroAcc >= 0.45 || !populationField.ready || !populationField.referencePeak) {
+    if (dt === 0 || _macroAcc >= (gtaLeanPed ? 1.80 : 0.45) || !populationField.ready || !populationField.referencePeak) {
       _macroAcc = 0;
       populationField.update(wCtx);
     }
     _occAcc += simDt;
-    if (dt === 0 || _occAcc >= 0.50) {
+    if (dt === 0 || _occAcc >= (gtaLeanPed ? 2.00 : 0.50)) {
       const oDt = dt === 0 ? 0 : _occAcc;
       _occAcc = 0;
       bldgOccGpu.update(wCtx, oDt);
     }
 
-    snapshot.publish();
+    if (!gtaLeanPed || ((ctx.state?.frame || 0) & 1) === 0) snapshot.publish();
     txMgr.beginBusFrame(ctx.state.BUS_DWELLS, null, simDt);
     txMgr.beginRailFrame(TRAINS, simDt);
     humanSim.stepPeds(simDt);

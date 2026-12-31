@@ -626,17 +626,22 @@ async function boot() {
       return _origSceneAdd(...objs);
     };
   }
+  const _gtaDefaultBoot = !ctx.citywide && typeof location !== 'undefined' && !/[?&](e2e|bench|citywide|envBench|envCond|envSlice|gta=0)\b/.test(location.search || '');
   const worldStreamer = createPredictiveWorldStreamer({
     regions: SPATIAL_REGIONS,
     mobileLite: mLite,
     memLean: !!ctx.CFG?.memLean,
     idlePrefetch: !mLite && !ctx.CFG?.memLean,
     citywide: ctx.citywide,
-    idleBuild: !ctx.citywide && !mLite && !ctx.CFG?.memLean,
+    idleBuild: !ctx.citywide && !mLite && !ctx.CFG?.memLean && !_gtaDefaultBoot,
     hasPackPressure: () => ctx.coldStore?.hasPackPressure(),
     getDestination: () => ctx.CAM?.goal,
     isPointerBusy: () => !!(ctx.ptrs && ctx.ptrs.size > 0),
-    isMotionBusy: () => Boolean((ctx.ptrs && ctx.ptrs.size > 0) || (ctx.JIT && (ctx.JIT.stillF || 0) < 4)),
+    isMotionBusy: () => Boolean(
+      (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1)
+      || (ctx.ptrs && ctx.ptrs.size > 0)
+      || (ctx.JIT && (ctx.JIT.stillF || 0) < 4)
+    ),
     loadBundle: async (bundleKey) => {
       const mod = bundleKey === 'west'
         ? await import('./world/landmarks/stage1-west.js')
@@ -738,7 +743,9 @@ async function boot() {
     if (ctx.citywide && (ctx.state._inLod2Overview || zoom < .60)) {
       return !!ctx.state._inLod2Overview && !!ctx.architectureLOD?.canPresent();
     }
-    const openR = Math.max(450, (ctx.U?.uCullR?.value || 900) + 120);
+    const gtaFastOpen = !ctx.citywide && typeof location !== 'undefined' && !/[?&](e2e|bench|citywide|envBench|envCond|envSlice|gta=0)\b/.test(location.search || '');
+    const openR = gtaFastOpen ? 420 : Math.max(450, (ctx.U?.uCullR?.value || 900) + 120);
+    const placeR = gtaFastOpen ? Math.min(320, ctx.U?.uCullR?.value || 320) : ctx.U.uCullR.value;
     let reqRegions = 0, resRegions = 0;
     for (const region of SPATIAL_REGIONS) {
       const bb = region.bbox;
@@ -760,9 +767,9 @@ async function boot() {
         worldStreamer.requestRegion(region.id,true);
       }
     }
-    const psProg = ctx.placeStreamer?.openingProgress?.(x, z, ctx.U.uCullR.value) || { ready: 1, total: 1, pending: 0 };
+    const psProg = ctx.placeStreamer?.openingProgress?.(x, z, placeR) || { ready: 1, total: 1, pending: 0 };
     const lodPending = ctx.architectureLOD?.pending || 0;
-    const placesOk = !ctx.placeStreamer || ctx.placeStreamer.openingReady(x, z, ctx.U.uCullR.value);
+    const placesOk = !ctx.placeStreamer || ctx.placeStreamer.openingReady(x, z, placeR);
     const regionsOk = resRegions >= reqRegions;
     if (ctx.state.hydrationDone && !ctx.state.presentationReady && loaderPipeline) {
       const regFrac = reqRegions > 0 ? (resRegions / reqRegions) : 1;

@@ -267,22 +267,13 @@ export function createHumanPresenter(ctx, opts = {}) {
   function interpolate(alpha = 1.0) {
     lastAlpha = alpha;
     const n = pool.count;
-    const camX = ctx.CAM?.cur?.x ?? 0;
-    const camZ = ctx.CAM?.cur?.z ?? 0;
-    const uTimeVal = U?.uTime?.value ?? 0;
-    const nearR2 = 240 * 240;
-
-    const ma  = pedMesh.instanceMatrix.array;
-    const mc  = pedMesh.instanceColor.array;
-    const a0  = pedAnim0Attr.array;
-    const a1  = pedAnim1Attr.array;
-    const aM  = pedMetaAttr.array;
-    const mMa = pedMesoMesh.instanceMatrix.array;
-    const mMc = pedMesoMesh.instanceColor.array;
-    const mA0 = pedMesoAnim0Attr.array;
-    const mA1 = pedMesoAnim1Attr.array;
-    const mAM = pedMesoMetaAttr.array;
-    const sMa = pedShadowMesh.instanceMatrix.array;
+    const camX = ctx.CAM?.cur?.x ?? 0, camZ = ctx.CAM?.cur?.z ?? 0, uTimeVal = U?.uTime?.value ?? 0;
+    const gtaP = ctx.gta?.active ? ctx.gta.perfPreset : null;
+    const gtaPedMaxR2 = (gtaP?.pedMaxR > 0) ? gtaP.pedMaxR * gtaP.pedMaxR : 0;
+    const nearR2 = ((gtaP?.pedNearR > 0) ? gtaP.pedNearR : 240) ** 2;
+    pedMesoMesh.castShadow = !(gtaP && gtaP.level <= 1);
+    const ma = pedMesh.instanceMatrix.array, mc = pedMesh.instanceColor.array, a0 = pedAnim0Attr.array, a1 = pedAnim1Attr.array, aM = pedMetaAttr.array;
+    const mMa = pedMesoMesh.instanceMatrix.array, mMc = pedMesoMesh.instanceColor.array, mA0 = pedMesoAnim0Attr.array, mA1 = pedMesoAnim1Attr.array, mAM = pedMesoMetaAttr.array, sMa = pedShadowMesh.instanceMatrix.array;
 
     let visHi = 0, visLo = 0, nShad = 0, nUmb = 0;
     propCounts.fill(0);
@@ -291,10 +282,12 @@ export function createHumanPresenter(ctx, opts = {}) {
       const t = poseAlpha(pPhase[i], alpha, pPeriod[i]);
       pool.sampleInto(i, t, _sample);
       if (_sample.scale <= 0.05) continue;
+      const dxC = _sample.x - camX, dzC = _sample.z - camZ;
+      const d2C = dxC * dxC + dzC * dzC;
+      if (gtaPedMaxR2 > 0 && d2C > gtaPedMaxR2) continue;
       if (inView && !inView(_sample.x, _sample.z, 18)) continue;
 
-      const dxC = _sample.x - camX, dzC = _sample.z - camZ;
-      const isNear = (dxC * dxC + dzC * dzC) <= nearR2;
+      const isNear = d2C <= nearR2;
       const sx = pScaleX[i] * _sample.scale;
       const sy = pScaleY[i] * _sample.scale;
       const sz = pScaleZ[i] * _sample.scale;

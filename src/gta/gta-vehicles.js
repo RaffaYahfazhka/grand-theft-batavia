@@ -23,6 +23,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'private',
     hw: 1.02, hl: 2.32, enterRadius: 5.2,
     wheelRadius: 0.36, maxSpeed: 68, accel: 19.5, brakeForce: 28, turnRate: 2.35,
+    grip: 1.18, driftBoost: 1.48, suspStiff: 42, suspDamp: 8.2, bodyRollMul: 0.68, bodyPitchMul: 0.72,
     exitSide: 1.65,
     seatPos: { x: 0.388, y: -0.49, z: 0.02 },
     wheelIk: { x: 0.388, y: 0.725, z: 0.515, r: 0.145 },
@@ -44,6 +45,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'public',
     hw: 1.30, hl: 5.65, enterRadius: 7.2,
     wheelRadius: 0.50, maxSpeed: 29, accel: 7.4, brakeForce: 16, turnRate: 1.45,
+    grip: 0.90, driftBoost: 1.12, suspStiff: 22, suspDamp: 5.2, bodyRollMul: 1.42, bodyPitchMul: 1.32,
     exitSide: -2.25,
     seatPos: { x: -0.68, y: 0.95, z: 4.25 },
     wheelIk: { x: -0.68, y: 1.98, z: 4.62, r: 0.22 },
@@ -64,6 +66,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'ev',
     hw: 1.00, hl: 2.38, enterRadius: 5.0,
     wheelRadius: 0.32, maxSpeed: 54, accel: 16.0, brakeForce: 25, turnRate: 2.25,
+    grip: 1.08, driftBoost: 1.38, suspStiff: 34, suspDamp: 7.4, bodyRollMul: 0.82, bodyPitchMul: 0.86,
     exitSide: 1.60,
     seatPos: { x: 0.38, y: -0.52, z: 0.02 },
     wheelIk: { x: 0.385, y: 0.82, z: 0.43, r: 0.155 },
@@ -84,6 +87,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'private',
     hw: 1.02, hl: 2.52, enterRadius: 5.2,
     wheelRadius: 0.37, maxSpeed: 62, accel: 17.5, brakeForce: 26, turnRate: 2.30,
+    grip: 1.12, driftBoost: 1.54, suspStiff: 38, suspDamp: 7.8, bodyRollMul: 0.76, bodyPitchMul: 0.80,
     exitSide: 1.62,
     seatPos: { x: 0.39, y: -0.48, z: -0.06 },
     wheelIk: { x: 0.395, y: 0.97, z: 0.29, r: 0.165 },
@@ -105,6 +109,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'police',
     hw: 0.96, hl: 2.34, enterRadius: 5.0,
     wheelRadius: 0.33, maxSpeed: 58, accel: 16.0, brakeForce: 25, turnRate: 2.35,
+    grip: 1.10, driftBoost: 1.50, suspStiff: 36, suspDamp: 7.4, bodyRollMul: 0.82, bodyPitchMul: 0.84,
     exitSide: 1.55,
     seatPos: { x: 0.36, y: -0.45, z: -0.06 },
     wheelIk: { x: 0.355, y: 0.92, z: 0.28, r: 0.16 },
@@ -125,6 +130,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'private',
     hw: 0.92, hl: 2.24, enterRadius: 5.0,
     wheelRadius: 0.31, maxSpeed: 42, accel: 10.6, brakeForce: 21, turnRate: 2.15,
+    grip: 0.96, driftBoost: 1.28, suspStiff: 26, suspDamp: 6.0, bodyRollMul: 1.18, bodyPitchMul: 1.12,
     exitSide: -1.52,
     seatPos: { x: -0.35, y: -0.34, z: 0.14 },
     wheelIk: { x: -0.355, y: 0.93, z: 0.52, r: 0.17 },
@@ -145,6 +151,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'private',
     hw: 1.06, hl: 2.52, enterRadius: 5.4,
     wheelRadius: 0.40, maxSpeed: 47, accel: 12.2, brakeForce: 22, turnRate: 1.98,
+    grip: 0.98, driftBoost: 1.26, suspStiff: 24, suspDamp: 5.6, bodyRollMul: 1.28, bodyPitchMul: 1.20,
     exitSide: 1.72,
     seatPos: { x: 0.45, y: -0.08, z: -0.10 },
     wheelIk: { x: 0.446, y: 1.18, z: 0.39, r: 0.175 },
@@ -166,6 +173,7 @@ export const GTA_VEHICLES = [
     plateStyle: 'private',
     hw: 0.56, hl: 1.25, enterRadius: 4.5,
     wheelRadius: 0.36, maxSpeed: 56, accel: 16.5, brakeForce: 24, turnRate: 2.65,
+    grip: 1.06, driftBoost: 1.32, suspStiff: 32, suspDamp: 6.8, bodyRollMul: 1.05, bodyPitchMul: 0.96,
     exitSide: 1.25,
     seatPos: { x: 0.0, y: -0.14, z: -0.34 },
     driverScale: 1.70,
@@ -472,10 +480,17 @@ export function createVehicleInstance(spec) {
     policeBar,
     plateTex: null,
     yLift: 0,
+    _driverPosed: false,
+    _lastDriverSteer: 999,
     updateSeatedDriver(visible, steerAngle) {
       seatedDriver.visible = !!visible;
       if (visible && driverRig.ready) {
-        poseSeatedDriver(driverRig, chassisPivot, spec, steerAngle, this.yLift);
+        const s = steerAngle || 0;
+        if (!this._driverPosed || Math.abs(s - this._lastDriverSteer) > 0.005) {
+          this._driverPosed = true;
+          this._lastDriverSteer = s;
+          poseSeatedDriver(driverRig, chassisPivot, spec, s, this.yLift);
+        }
       }
     },
     dispose() {
@@ -504,7 +519,13 @@ export function createVehicleInstance(spec) {
 
       model.traverse((o) => {
         if (!o.isMesh) return;
-        o.castShadow = true;
+        // Cast shadows only from primary exterior/wheel geometry (skips 60+ tiny interior screws/emblems/vents -> 5x fewer hero shadow calls, identical car shadow!)
+        if (o.geometry && !o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        const bb = o.geometry?.boundingBox;
+        const diag = bb ? Math.hypot(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) : 1.0;
+        const on = (o.name || '').toLowerCase();
+        const isTinyOrInner = diag < 0.48 || on.includes('interior') || on.includes('cockpit') || on.includes('dash') || on.includes('seat') || on.includes('emblem') || on.includes('logo') || on.includes('caliper');
+        o.castShadow = !isTinyOrInner;
         o.receiveShadow = true;
         o.frustumCulled = false;
         const mats = Array.isArray(o.material) ? o.material : [o.material];

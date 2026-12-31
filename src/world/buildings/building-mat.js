@@ -239,7 +239,11 @@ function buildingMat() {
           float _ybW = max(0.0, vUvW.y - vMeta.w);
           float _ageW = hash11(seed * 73.1 + 0.41) * mix(1.0, 0.54, smoothstep(26.0, 58.0, vInfo.w));
           /* Causal Jakarta Tropical Weathering: parapet runoff, bay-aligned window-sill drips, and basal moss/dampness coupled to real soil moisture (uTerrainDemTex.a) + alley shade (uAOTex)! */
+          #ifdef LEAN_TEX_UNITS
+          float _locMoistB = 0.25;
+          #else
           float _locMoistB = textureLod(uTerrainDemTex, mapUV(vWPos), 0.0).a;
+          #endif
           float _locShadeB = 1.0 - sampleAO2D(mapUV(vWPos));
           float streak = smoothstep(0.32, 0.76, vnoise(vec2(vUvW.x * 0.62, seed * 3.7))) * (1.0 - smoothstep(0.0, 6.8 + 3.8 * hash11(seed), vInfo.w - vUvW.y));
           float _sillDrop = sillWash * smoothstep(0.14, 0.76, _ageW) * (0.72 + 0.28 * wp1.g);

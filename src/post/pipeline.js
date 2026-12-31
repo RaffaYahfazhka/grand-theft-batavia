@@ -171,7 +171,8 @@ class WeatherLUTPass extends Pass {
   setSize() {}
   render(renderer) {
     const now = performance.now();
-    const minInterval = U.uClPtr.value.w >= 0.02 ? 50 : 125;
+    const gtaLean = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+    const minInterval = U.uClPtr.value.w >= 0.02 ? 50 : (gtaLean && U.uRainOn.value < 0.01 ? 500 : 125);
     if (U.uWeatherLUT.value && now - this._lastT < minInterval) return;
     const dt = this._initialWet >= 0 ? 0 : Math.max(0,(now-this._lastT)*.001);
     this._dryCarry += dt*(2+3*(1-THREE.MathUtils.clamp(U.uOvercast.value,0,1)));
@@ -277,7 +278,8 @@ class SpatialGIGridPass extends Pass {
   render(renderer) {
     if (!U.uLUTex.value || !U.uHeightTex.value || !U.uAOTex.value || !U.uLampTex.value) return;
     const now = performance.now();
-    if (U.uGiOn.value > 0.5 && now - this._lastT < 240) return;
+    const gtaLean = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+    if (U.uGiOn.value > 0.5 && now - this._lastT < (gtaLean ? 1200 : 240)) return;
     this._lastT = now;
     const oldAC = renderer.autoClear;
     renderer.autoClear = false;
@@ -5848,7 +5850,15 @@ if (typeof window !== 'undefined') window.__bokehDebug = m => { if (GRADE?.unifo
 composer.addPass(GRADE);
 const TILTS = [bokehPass];
 
+const setSceneMsaa = (samples) => {
+  const next = Math.max(0, Math.min(CFG.msaa || 0, samples | 0));
+  if (sceneRT.samples === next) return false;
+  sceneRT.samples = next;
+  sceneRT.dispose();
+  return true;
+};
+
   Object.assign(ctx, {
-    ANIME, BOKEH_PASS: bokehPass, CEL_PASS, GRADE, JIT, SA, TILTS, VOL_ZREF, _invVP, _v4, animeWorld, bloom, celWorldGeo, cloudOvlPass, composer, depthCopy, disposeWorldB, ensureWorldB, gtao, gtaoMatO, gtaoMatP, halton, renderPass, sceneDepthTex, smaa, sscsPass, taa, volPass, weatherLutPass, spatialGiPass, worldBArch
+    ANIME, BOKEH_PASS: bokehPass, CEL_PASS, GRADE, JIT, SA, TILTS, VOL_ZREF, _invVP, _v4, animeWorld, bloom, celWorldGeo, cloudOvlPass, composer, depthCopy, disposeWorldB, ensureWorldB, gtao, gtaoMatO, gtaoMatP, halton, renderPass, sceneDepthTex, setSceneMsaa, smaa, sscsPass, taa, volPass, weatherLutPass, spatialGiPass, worldBArch
   });
 }

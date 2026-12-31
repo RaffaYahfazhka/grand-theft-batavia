@@ -409,10 +409,11 @@ fogWP = instanceMatrix * fogWP;
 fogWP = modelMatrix * fogWP;
 vFogWorld = fogWP.xyz;
 #endif`;
+const _leanTexUnits = Boolean(CFG.mobileShader || (GPU?.maxUnits || 16) <= 16);
 THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG
 uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;
 varying float vFogDepth; varying vec3 vFogWorld;
-uniform float uVolOn; ${CFG.mobileShader ? '' : 'uniform sampler2D uShadowTex; uniform mat4 uShadowMat;'} uniform vec3 uVolCol; uniform vec3 uVolDir;
+uniform float uVolOn; ${_leanTexUnits ? '' : 'uniform sampler2D uShadowTex; uniform mat4 uShadowMat;'} uniform vec3 uVolCol; uniform vec3 uVolDir;
 uniform vec3 uFogRef;
 #ifndef HAS_HEIGHT_SH
 uniform float uClY; uniform vec3 uClSun;
@@ -441,7 +442,7 @@ float rainAtFog(vec2 xz){
    puncak menara menembus lapisan; di perspektif rendah jalur sinar memanjang -> pita cokelat cakrawala muncul sendiri secara fisik.
    Warna: abu-cokelat ambient mengikuti terang horizon (otomatis gelap malam) + hamburan Mie Henyey-Greenstein (g 0,62) dari warna Matahari fisik
    (uFogMie, sudah dibobot golden hour) -> menghadap Matahari sore = oranye menyala, membelakangi = abu-cokelat. */
-${CFG.mobileShader ? '' : 'uniform sampler2D uSmogTex;'} uniform vec4 uSmogP; uniform vec4 uSmogXf; uniform vec4 uSmogAdv; uniform vec4 uSmogCol;
+${_leanTexUnits ? '' : 'uniform sampler2D uSmogTex;'} uniform vec4 uSmogP; uniform vec4 uSmogXf; uniform vec4 uSmogAdv; uniform vec4 uSmogCol;
 vec4 smogMedium(vec3 wp){
   if (uSmogP.w < 0.5 || uSmog < 0.002) return vec4(0.0);
   vec3 sd = isOrthographic ? -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(wp - cameraPosition);
@@ -457,7 +458,7 @@ vec4 smogMedium(vec3 wp){
   float I = abs(k) > 1e-3 ? H / k * (e0 - exp(-(y0 + k * L) / H)) : L * e0;
   vec3 pm = wp - sd * (L * 0.33);
   /* [ATMOS v3] 1 midpoint uSmogTex fetch over smooth 1-2 km plume (50% fewer smog reads, identical horizon haze) */
-  ${CFG.mobileShader ? 'float n = 0.85;' : 'vec2 u1 = clamp((pm.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0);\n  float n = texture2D(uSmogTex, u1).r * 2.0;'}
+  ${_leanTexUnits ? 'float n = 0.85;' : 'vec2 u1 = clamp((pm.xz - uSmogAdv.zw - uSmogXf.xy) / uSmogXf.zw, 0.0, 1.0);\n  float n = texture2D(uSmogTex, u1).r * 2.0;'}
   vec2 q = pm.xz - uSmogAdv.xy;
   float pat = 0.5 + 0.5 * sin(q.x * 0.0042 + q.y * 0.0028) * sin(q.y * 0.0037 - q.x * 0.0024);
   float dr = 0.58 + 0.74 * pat;
@@ -533,9 +534,10 @@ const GLSL_COMMON = `
 #define JAKSIM_CREATOR_0XNIHILIST 1
 #define HAS_HEIGHT_SH 1
 ${CFG.mobileShader ? '#define MOBILE_SHADER 1' : ''}
+${_leanTexUnits ? '#define LEAN_TEX_UNITS 1' : ''}
 uniform float uTime; uniform float uNight; uniform float uWet; uniform float uRevZ; uniform vec3 uWind; uniform vec4 uPush; uniform vec4 uTrail[16]; uniform vec4 uTrailB; uniform vec3 uCamBack;
 uniform sampler2D uAOTex; uniform sampler2D uLampTex; uniform sampler2D uGreenTex;
-#ifndef MOBILE_SHADER
+#if !defined(MOBILE_SHADER) && !defined(LEAN_TEX_UNITS)
 uniform sampler2D uGreenBlur;
 #endif
 uniform vec4 uMapXf; uniform vec3 uHoverCol;

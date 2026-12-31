@@ -396,6 +396,8 @@ function shadowFrame() {
   if (DYN.init && !ctx.state.__warming && !noCache && !SH._forceImmediate && !SH.localCutDirty
       && SH.sig === SH._renderedSig) {
     const _shElapsed = nowSh - SH._lastShadowRenderMs;
+    const _gtaMed = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+    if (_gtaMed && !SH.needStatic && _shElapsed < 2000) return;
     if (_shElapsed < 750 && isCamMovingForShadow()) return;
     if (!SH.needStatic && _shElapsed < 400) return;
   }
@@ -436,6 +438,11 @@ function renderSunShadow() {
   return false;
 }
 function renderDynShadow(force = false) {
+  if (ctx.gta?.active && ctx.gta.perfPreset?.noDynShadow && !DYN.destruction) {
+    U.uDynOn.value = 0;
+    if (AQ.passGpuMs.dynShadow) AQ.passGpuMs.dynShadow = +(AQ.passGpuMs.dynShadow * 0.85).toFixed(2);
+    return false;
+  }
   const dynFade = DYN.destruction ? 1 : THREE.MathUtils.smoothstep(U.uPpm.value, 0.72, 1.35);
   if (CFG.dynShadow <= 0 || !DYN.n || CEL.cur > 0.98 || dynFade <= 0.005) {
     U.uDynOn.value = 0;
@@ -591,7 +598,8 @@ function fitShadow(L) {
   const capNear = CFG.shadow >= 4096 ? 2500 : CFG.shadow >= 3072 ? 2150 : CFG.shadow >= 2048 ? 1750 : 1400;
   const capFar = T4(5800, 6400, 6900, 7200);
   const SH_CAP = THREE.MathUtils.lerp(capNear, capFar, farCapK);
-  const w = Math.min(SH_CAP, Math.max(x1 - x0, y1 - y0, 28) * 1.06);
+  const gtaShCap = (ctx.gta?.active && ctx.gta.perfPreset?.shadowSpan > 0) ? ctx.gta.perfPreset.shadowSpan : SH_CAP;
+  const w = Math.min(SH_CAP, gtaShCap, Math.max(x1 - x0, y1 - y0, 28) * 1.06);
   /* 1/2-octave scale quantization + generous headroom (1.24x build, 1.85x shrink) keeps orbits & pans comfortably inside baked frustum! */
   const still = Math.abs(CAM.vel.lz) < 0.04;
   let nextS = SH.S || _shQuant(w * 1.20);
@@ -641,7 +649,15 @@ function fitShadow(L) {
     && (nowMs - (SH._lastPanBakeMs || 0)) < 240
     && insideBaked
   );
-  const deferPanShadow = deferZoomShadow || Boolean(
+  // In GTA Medium/Low mode, lock static sun shadow frustum around the player and only rebake when
+  // driving > 110m from baked center or sun angle changes (with >= 650ms cooldown so fast driving never hitches!)
+  const _gtaMedSh = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+  const _gtaShDist = Math.hypot(CAM.cur.x - (SH._lastCamX ?? 1e9), CAM.cur.z - (SH._lastCamZ ?? 1e9));
+  const gtaShadowLock = Boolean(
+    _gtaMedSh && !ctx.state.__warming && SH.sig && F0 && F0.lk === lk
+    && (_gtaShDist < 110 || (nowMs - (SH._lastPanBakeMs || 0)) < 650)
+  );
+  const deferPanShadow = gtaShadowLock || deferZoomShadow || Boolean(
     shChanged && SH.sig && !ctx.state.__warming && panFast
     && insideBaked && S <= (F0 ? F0.S * 1.01 : 0) && scaleCloseEnough
   );
@@ -973,17 +989,23 @@ function syncResizeUniforms(vpW, vpH) {
 let _dScale = 1, _rsW = 0, _rsH = 0, _lastResizeAt = -1e9, _dprChgAt = -1e9;
 /* Lock initial DPR ceiling so shrinking the browser window NEVER escalates render resolution upward. */
 const _baseDprCap = CFG.dpr;
-const dprFor = (scale, w = innerWidth, h = innerHeight) => Math.min(
-  _baseDprCap,
-  resolveDpr({
-    native: window.devicePixelRatio || 1,
-    cssW: w, cssH: h,
-    dprMax: Math.min(CFG.dprMax, _baseDprCap),
-    dprFloor: Math.min(CFG.dprFloor, _baseDprCap),
-    pxBudget: CFG.pxBudget,
-    scale,
-  })
-);
+const dprFor = (scale, w = innerWidth, h = innerHeight) => {
+  if (ctx.gta?.active && typeof ctx.gta.getTargetDpr === 'function') {
+    const gDpr = ctx.gta.getTargetDpr();
+    if (Number.isFinite(gDpr) && gDpr > 0) return gDpr;
+  }
+  return Math.min(
+    _baseDprCap,
+    resolveDpr({
+      native: window.devicePixelRatio || 1,
+      cssW: w, cssH: h,
+      dprMax: Math.min(CFG.dprMax, _baseDprCap),
+      dprFloor: Math.min(CFG.dprFloor, _baseDprCap),
+      pxBudget: CFG.pxBudget,
+      scale,
+    })
+  );
+};
 /* Every render target is reallocated on a size or DPR change, so this is the only path allowed to do it and it is a no-op when neither changed. */
 function resize() {
   const vv = window.visualViewport;

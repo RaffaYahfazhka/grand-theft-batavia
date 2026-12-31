@@ -1126,9 +1126,14 @@ export class PlaceStreamer {
     if (!show) return;
 
     const cs = this.cellSize;
+    const gtaLean = Boolean(this.ctx.gta?.active && this.ctx.gta.perfPreset && this.ctx.gta.perfPreset.level <= 1);
     const maxLoadR = this.ctx.CFG && !this.ctx.CFG.mobileLite ? 620 : 440;
-    const loadR = Math.min(Math.max(260, cullR * (maxLoadR > 440 ? 0.62 : 0.56)), maxLoadR);
-    const visR = Math.max(loadR + cs * 0.75, cullR * 1.05);
+    const loadR = gtaLean
+      ? Math.min(Math.max(165, cullR * 0.56), maxLoadR)
+      : Math.min(Math.max(260, cullR * (maxLoadR > 440 ? 0.62 : 0.56)), maxLoadR);
+    const visR = gtaLean
+      ? Math.max(loadR + cs * 0.45, cullR)
+      : Math.max(loadR + cs * 0.75, cullR * 1.05);
 
     const kin = this.ctx.worldStreamer?.getKinematics?.() || null;
     if (kin && kin.epoch !== this._lastEpoch) {

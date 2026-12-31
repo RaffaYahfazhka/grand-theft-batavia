@@ -352,6 +352,7 @@ export function mountVolumetricTerrainGrass(ctx) {
   root.updateMatrix();
 
   let curbMeshes = 0;
+  const curbMeshList = [];
   for (const [ck, buf] of curbChunks) {
     const geo = buf.toGeometry();
     if (!geo) continue;
@@ -366,6 +367,7 @@ export function mountVolumetricTerrainGrass(ctx) {
     mesh.userData.unit = 'parkCurb';
     mesh.userData.noCold = true;
     root.add(mesh);
+    curbMeshList.push(mesh);
     curbMeshes++;
   }
 
@@ -551,16 +553,30 @@ export function mountVolumetricTerrainGrass(ctx) {
     buildMs: Math.round(performance.now() - t0),
   };
   ctx._volumetricTerrainStats = stats;
-  let lastX=Infinity,lastZ=Infinity,lastActive=null;
+  let lastX=Infinity,lastZ=Infinity,lastActive=null,lastMaxR=265,lastCurbLean=null;
   ctx.updateTurfVisibility=(x,z,zoom,cel)=>{
     const active=!cel && zoom>.75;
-    if(active===lastActive && (!active || Math.abs(lastX-x)+Math.abs(lastZ-z)<6))return;
-    lastActive=active;lastX=x;lastZ=z;
+    const gtaLean=Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level<=1);
+    const maxR=(ctx.gta?.active && ctx.gta.perfPreset?.turfMaxR>0)?ctx.gta.perfPreset.turfMaxR:265;
+    if(active===lastActive && maxR===lastMaxR && gtaLean===lastCurbLean && (!active || Math.abs(lastX-x)+Math.abs(lastZ-z)<6))return;
+    lastActive=active;lastMaxR=maxR;lastCurbLean=gtaLean;lastX=x;lastZ=z;
     let submitted=0;
     for(const mesh of turfChunks){
       const {center,radius}=mesh.boundingSphere;
-      mesh.visible=active && (center.x-x)**2+(center.z-z)**2<(radius+265)**2;
+      mesh.visible=active && (center.x-x)**2+(center.z-z)**2<(radius+maxR)**2;
       if(mesh.visible)submitted+=mesh.count;
+    }
+    const curbMaxR=gtaLean?((ctx.gta.perfPreset.far||760)+120):0;
+    for(let i=0;i<curbMeshList.length;i++){
+      const cm=curbMeshList[i];
+      const wantCast=!isMobile && !gtaLean;
+      if(cm.castShadow!==wantCast)cm.castShadow=wantCast;
+      if(curbMaxR>0 && cm.geometry?.boundingSphere){
+        const {center,radius}=cm.geometry.boundingSphere;
+        cm.visible=(center.x-x)**2+(center.z-z)**2<(radius+curbMaxR)**2;
+      }else if(!cm.visible){
+        cm.visible=true;
+      }
     }
     stats.nearTufts=submitted;
   };

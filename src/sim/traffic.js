@@ -7576,6 +7576,15 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
     _trWant.mikro = Math.round(CFG.traffic.mikro * (0.58 + cRush * 0.42 - cLate * 0.35));
     }
 
+    /* GTA Mode balanced medium traffic density (~50% in Medium, ~38% in Ringan) — keeps Jakarta lively without gridlock or excess CPU cost! */
+    const gtaTrafficScale = (ctx.gta?.active && ctx.gta.perfPreset?.trafficScale > 0) ? ctx.gta.perfPreset.trafficScale : 1.0;
+    if (gtaTrafficScale < 0.99) {
+      for (let wi = 0; wi < VEH_TYPES.length; wi++) {
+        const k = VEH_TYPES[wi];
+        _trWant[k] = Math.max(2, Math.round((_trWant[k] || 0) * gtaTrafficScale));
+      }
+    }
+
     /* Keep total fleet target safely within visible _trPool.cap so overview zoom NEVER truncates/blinks vehicles! */
     const wantKeys = VEH_TYPES;
     let sumWant = 0;
@@ -7625,13 +7634,14 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
     if (vehicleLedger) _stepVehicleLedgerTick(dt, simTick, _baySimT, activeWCtx);
 
     /* Recycle merata lintas seluruh wilayah dengan kursor rotasi bounded O(1) (tidak menguras wilayah pinggir!) */
-    let nTrim = 0, maxTrim = fastS ? 32 : 4;
+    let nTrim = 0, maxTrim = fastS ? 32 : (gtaTrafficScale < 0.99 ? 28 : 4);
     const lenV = VEH.length;
     const farDistLim = Math.max(4800, VIEW.maxD * 2.2);
-    if (lenV > 0 && (fastS || (simTick & 3) === 0)) {
+    const gtaTrimR2 = 280 * 280;
+    if (lenV > 0 && (fastS || gtaTrafficScale < 0.99 || (simTick & 3) === 0)) {
       let idx = ((ctx.state._trimPtr || 0) % lenV);
       let checked = 0;
-      const maxCheck = Math.min(lenV, fastS ? 1200 : 256);
+      const maxCheck = Math.min(lenV, fastS ? 1200 : (gtaTrafficScale < 0.99 ? 512 : 256));
       while (checked < maxCheck && nTrim < maxTrim && VEH.length > 0) {
         if (idx >= VEH.length) idx = 0;
         const v = VEH[idx];
@@ -7639,6 +7649,16 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
           idx = (idx + 7) % VEH.length; checked++; continue;
         }
         const overType = have[v.type] > want[v.type] + 6;
+        if (gtaTrafficScale < 0.99 && overType) {
+          const dvx = v.e.midX - CAM.cur.x;
+          const dvz = v.e.midZ - CAM.cur.z;
+          if (dvx * dvx + dvz * dvz > gtaTrimR2) {
+            _vehRemoveAt(idx);
+            nTrim++;
+            checked++;
+            continue;
+          }
+        }
         const farRecycle = VIEW.ok && !overType && VEH.length > VEH_CAP * 0.88 && nTrim < 4 && Math.hypot(v.e.midX - VIEW.cx, v.e.midZ - VIEW.cz) > farDistLim && R() < 0.005;
         if (overType || farRecycle) {
           // Strict Border Conservation: never despawn mid-city! Divert excess/far vehicles to parking bay or outbound border cut.
@@ -7690,7 +7710,11 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
     }
 
     /* 0) SELECT ONLY VIEWPORT-OVERLAPPING SPATIAL EDGE TILES + ROTATING 1/16TH OFFSCREEN SLICE (O(k_visible)!) */
-    const offSlice = simTick & 15;
+    const gtaFastOff = Boolean(ctx.gta?.active && ctx.gta.perfPreset?.vehMaxR > 0);
+    const offMask = gtaFastOff ? 31 : 15;
+    const offSlice = simTick & offMask;
+    const gtaActiveR = gtaFastOff ? (ctx.gta.perfPreset.vehMaxR + 130) : 0;
+    const gtaActiveR2 = gtaActiveR * gtaActiveR;
     _prevVisEdges.length = 0;
     for (let pi = 0; pi < _visEdges.length; pi++) _prevVisEdges.push(_visEdges[pi]);
     _visEdges.length = 0;
@@ -7700,9 +7724,25 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
       const occ = tl.occ;
       const nOcc = occ.length;
       if (!nOcc) continue;
-      if (inView(tl.cx, tl.cz, Math.max(tl.radius, tl.half) + 160)) {
+      let tileInRange = inView(tl.cx, tl.cz, Math.max(tl.radius, tl.half) + 160);
+      if (tileInRange && gtaFastOff) {
+        const dtx = tl.cx - CAM.cur.x;
+        const dtz = tl.cz - CAM.cur.z;
+        const lim = gtaActiveR + Math.max(tl.radius, tl.half);
+        if (dtx * dtx + dtz * dtz > lim * lim) tileInRange = false;
+      }
+      if (tileInRange) {
         for (let oi = 0; oi < nOcc; oi++) {
           const e = occ[oi];
+          if (gtaFastOff) {
+            const dex = e.midX - CAM.cur.x;
+            const dez = e.midZ - CAM.cur.z;
+            const eLim = gtaActiveR + (e.pl.L * 0.5);
+            if (dex * dex + dez * dez > eLim * eLim) {
+              if ((tl.idx & offMask) === offSlice) { e._vis = false; _offEdges.push(e); }
+              continue;
+            }
+          }
           if (inView(e.midX, e.midZ, 160)) {
             e._vis = true;
             e._visTick = simTick;
@@ -7711,12 +7751,12 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
             e._vis = true;
             e._visTick = simTick;
             _visEdges.push(e);
-          } else if ((tl.idx & 15) === offSlice) {
+          } else if ((tl.idx & offMask) === offSlice) {
             e._vis = false;
             _offEdges.push(e);
           }
         }
-      } else if ((tl.idx & 15) === offSlice) {
+      } else if ((tl.idx & offMask) === offSlice) {
         for (let oi = 0; oi < nOcc; oi++) {
           const e = occ[oi];
           e._vis = false;
@@ -7833,8 +7873,16 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
     const fS = _trFront, rS = _trRear;
     /* Bounded beam budget for mobile & macro zoom-out (zero fill-rate collapse!) */
     const beamCap = CFG.mobileLite ? Math.min(BEAM_MAX, CAM.cur.zoom < 0.75 ? 240 : 480) : BEAM_MAX;
+    const gtaVehMaxR = (ctx.gta?.active && ctx.gta.perfPreset?.vehMaxR > 0) ? ctx.gta.perfPreset.vehMaxR : 0;
+    const gtaVehMaxR2 = gtaVehMaxR * gtaVehMaxR;
+    const camX = CAM.cur.x, camZ = CAM.cur.z;
 
+    const _trCX = _trPool.cX, _trCZ = _trPool.cZ;
     for (let i = 0; i < n; i++) {
+      if (gtaVehMaxR2 > 0) {
+        const dxV = _trCX[i] - camX, dzV = _trCZ[i] - camZ;
+        if (dxV * dxV + dzV * dzV > gtaVehMaxR2) continue;
+      }
       _trPool.sampleFrontInto(i, alpha, fS);
       const flags = _trPool.flags[i];
       const wrecked = (flags & 64) !== 0;
@@ -8035,19 +8083,38 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
         const _parkGrid = syncParkedGrid(parkList);
         const ojolFrac = CITY_SCHED.ojolK ?? 0.85;
         const ojolBucket = Math.round(ojolFrac * 20);
-        const outOfPad = VIEW.x0 < _parkState.cacheX0 || VIEW.x1 > _parkState.cacheX1
-          || VIEW.z0 < _parkState.cacheZ0 || VIEW.z1 > _parkState.cacheZ1;
+        const gtaParkR = gtaVehMaxR > 0 ? Math.min(200, gtaVehMaxR * 0.68) : 0;
+        const gtaParkMoved = gtaParkR > 0 && (
+          !Number.isFinite(_parkState.gtaCamX)
+          || Math.hypot(camX - _parkState.gtaCamX, camZ - _parkState.gtaCamZ) > gtaParkR * 0.28
+          || _parkState.gtaParkR !== gtaParkR
+        );
+        const outOfPad = gtaParkR > 0
+          ? gtaParkMoved
+          : (VIEW.x0 < _parkState.cacheX0 || VIEW.x1 > _parkState.cacheX1 || VIEW.z0 < _parkState.cacheZ0 || VIEW.z1 > _parkState.cacheZ1);
         const needParkRebuild = _parkState.dirty || outOfPad || parkLen !== _parkState.lastLen
           || ojolBucket !== _parkState.lastOjol || nParkWrecks > 0;
         if (needParkRebuild) {
           _parkState.dirty = false;
           _parkState.lastLen = parkLen;
           _parkState.lastOjol = ojolBucket;
+          _parkState.gtaParkR = gtaParkR;
+          _parkState.gtaCamX = camX;
+          _parkState.gtaCamZ = camZ;
           const padM = 180;
-          _parkState.cacheX0 = VIEW.x0 - padM;
-          _parkState.cacheX1 = VIEW.x1 + padM;
-          _parkState.cacheZ0 = VIEW.z0 - padM;
-          _parkState.cacheZ1 = VIEW.z1 + padM;
+          if (gtaParkR > 0) {
+            const pSpan = gtaParkR + 48;
+            _parkState.cacheX0 = camX - pSpan;
+            _parkState.cacheX1 = camX + pSpan;
+            _parkState.cacheZ0 = camZ - pSpan;
+            _parkState.cacheZ1 = camZ + pSpan;
+          } else {
+            _parkState.cacheX0 = VIEW.x0 - padM;
+            _parkState.cacheX1 = VIEW.x1 + padM;
+            _parkState.cacheZ0 = VIEW.z0 - padM;
+            _parkState.cacheZ1 = VIEW.z1 + padM;
+          }
+          const gtaParkR2 = gtaParkR > 0 ? (gtaParkR + 48) * (gtaParkR + 48) : 0;
           _parkState.fleetCache.length = 0;
           for (let i = 0; i < PARK_KEYS.length; i++) _parkCounts[PARK_KEYS[i]] = 0;
           if (_parkGrid.size) {
@@ -8060,6 +8127,7 @@ export async function initTraffic(ctx, {graphOnly=false}={}) {
                 for (let ci = 0; ci < cell.length; ci++) {
                   const p = cell[ci];
                   if (p.x < _parkState.cacheX0 - 8 || p.x > _parkState.cacheX1 + 8 || p.z < _parkState.cacheZ0 - 8 || p.z > _parkState.cacheZ1 + 8) continue;
+                  if (gtaParkR2 > 0 && ((p.x - camX) ** 2 + (p.z - camZ) ** 2) > gtaParkR2) continue;
                   if (p._wreck || p._vacated || (p.isOjolStand && ((ci * 0.6180339) % 1) > ojolFrac)) continue;
                   const vKey = isMotoParkingKind(p.kind) ? 'motoParked' : PARK_MESH[p.kind] ? p.kind : 'car';
                   _drawParkedInto(PARK_MESH[vKey], _parkCounts, vKey, p, null, _parkState.fleetCache);

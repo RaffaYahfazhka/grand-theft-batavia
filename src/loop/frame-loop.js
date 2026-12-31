@@ -437,7 +437,8 @@ function tickBody(rafNow) {
   ctx.state.cam.updateMatrixWorld();
   ctx.disaster.ui.render();
   const stormLive = ENV.wxMode === 3 || (ENV.stormT || 0) > 0.05 || (U.uFlash.value || 0) > 0.005 || (cloudU.uFlash2.value || 0) > 0.005;
-  const skyDirty = !_lastSkyL || stormLive || ctx.state.PLAY || Math.abs(ENV.hour - _lastSkyH) > 1e-5 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= 0.10 || (ctx.state.frame % 6 === 3);
+  const gtaSteadySky = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1 && !stormLive && !ctx.state.PLAY);
+  const skyDirty = !_lastSkyL || stormLive || ctx.state.PLAY || Math.abs(ENV.hour - _lastSkyH) > 1e-5 || Math.abs((ENV.rainT || 0) - _lastSkyR) > 0.004 || (t - _lastSkyT) >= (gtaSteadySky ? 0.85 : 0.10) || (!gtaSteadySky && ctx.state.frame % 6 === 3);
   const skyDt = _lastSkyL ? Math.min(0.25, Math.max(dt, t - _lastSkyT)) : dt;
   const L = skyDirty ? ((_lastSkyT = t, _lastSkyH = ENV.hour, _lastSkyR = ENV.rainT || 0, _lastSkyL = updateSky(skyDt).L)) : _lastSkyL;
   ctx.stepWindClock?.(dt, t, false);
@@ -473,8 +474,15 @@ function tickBody(rafNow) {
     const fogK = THREE.MathUtils.lerp(1.0, 0.8, THREE.MathUtils.smoothstep(CAM.cur.zoom, 2.2, 16.0)); // fisika kabut kini sudah absolut (meter); ini cuma sentuhan artistik ringan, bukan lagi penentu
     /* Multiply from unscaled sky-weather base (never compound *= fogK across non-skyDirty frames -> zero 10 Hz fog strobe!) */
     if (U.uFogFar._baseX !== undefined) {
-      U.uFogFar.value.x = U.uFogFar._baseX * fogK;
-      U.uFogFar.value.y = U.uFogFar._baseY * fogK;
+      let fx0 = U.uFogFar._baseX * fogK;
+      let fx1 = U.uFogFar._baseY * fogK;
+      if (ctx.gta?.active && ctx.gta.perfPreset?.far > 0 && ctx.gta.perfPreset.far < 1500) {
+        const gf = ctx.gta.perfPreset.far;
+        fx0 = Math.min(fx0, gf * 0.56);
+        fx1 = Math.min(fx1, gf * 0.96);
+      }
+      U.uFogFar.value.x = fx0;
+      U.uFogFar.value.y = fx1;
     }
     const _stillLock = !BENCH.freeze && (JIT.stillF || 0) >= 12;
     U.uFogRef.value.set(camDist, span, 0); U.uFrameJ.value = (_stillLock || BENCH.freezeT) ? 0.37 : ((ctx.state.frame * 0.618034) % 1); }
@@ -499,6 +507,7 @@ function tickBody(rafNow) {
     AQ.volK += ((CFG.vol && !/novol/.test(location.search) ? 1 : 0) - AQ.volK) * (1 - Math.exp(-dt * 5)); if (AQ.volK < 0.005) AQ.volK = 0;
     const clearCloseOrStressed = rainVol < 0.01 && (ENV.stormT || 0) < 0.05 && (CAM.cur.zoom >= 2.2 || AQ.lvl >= 2);
     U.uVolOn.value = !ctx.state._archBypassVol && !clearCloseOrStressed && !fullCel && !(ctx.gta?.active && ctx.gta.perfPreset?.noVolClouds) && U.uHeightTex.value && (Math.max(vk, rainVol * 0.45) * AQ.volK > 0.045) ? 1 : 0;
+    if (volPass) volPass.enabled = U.uVolOn.value >= 0.5;
     if (!U.uVolOn.value && SA.cov > 0) SA.cov *= Math.max(0, 1 - dt * 1.2);
     if (U.uSmogTex.value) U.uSmogP.value.w = GPU.tier >= 2 && U.uVolOn.value > 0.5 && AQ.lvl < 3 ? 2 : 1; /* [SMOG v2] stabil di AQ L0..L2 */
     U.uShadowBlend.value = 0;
@@ -565,9 +574,69 @@ function tickBody(rafNow) {
             CU.uRimCol.value.copy(sun.color).multiplyScalar(0.052 * (1 + 1.65 * lowK)); } } } } }
   const z = CAM.cur.zoom, pProj = CAM.cur.proj, ppmNow = vpH / Math.max(1, viewH(z));
   U.uZoom.value = z; U.uPpm.value = ppmNow;
-  if (ctx.lotTileProxy?.update(ppmNow, pProj > 0)) {
+  const forceLotProxy = Boolean(ctx.gta?.active && ctx.gta.perfPreset?.useLotProxy);
+  const lotProxyChanged = forceLotProxy
+    ? ctx.lotTileProxy?.setActive?.(true)
+    : ctx.lotTileProxy?.update(ppmNow, pProj > 0);
+  const lotProxyDistChanged = ctx.lotTileProxy?.active
+    ? ctx.lotTileProxy?.updateDistance?.(
+        CAM.cur.x, CAM.cur.z,
+        forceLotProxy ? ((ctx.gta.perfPreset.far || 760) + 240) : 0,
+        forceLotProxy ? 210 : 0
+      )
+    : false;
+  if (lotProxyChanged || lotProxyDistChanged) {
     ctx.state._staticVisDirty = true;
-    if (taa) taa._lodBoostFrames = 3;
+    if (taa && lotProxyChanged) taa._lodBoostFrames = 3;
+  }
+  // In GTA Medium/Ringan, distance-cull REAL_BLDG visibility beyond horizon far + shadow casters beyond shadowSpan
+  // (chunks beyond persp.far are already clipped/fogged out -> cuts hundreds of off-horizon draw/shadow submissions with 0 visual change!)
+  {
+    const gtaPerf = (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1) ? ctx.gta.perfPreset : null;
+    const gtaShLean = Boolean(gtaPerf);
+    const sx = CAM.cur.x, sz = CAM.cur.z;
+    const baseVis = (CEL.cur <= 0.35) && !_inLod2Overview;
+    if (REAL_BLDG && REAL_BLDG.length && (
+      gtaShLean !== (lodCache._rbShLean ?? false)
+      || (gtaPerf?.far ?? 0) !== (lodCache._rbFar ?? 0)
+      || (gtaShLean && (Math.abs(sx - (lodCache._rbShX ?? 1e9)) + Math.abs(sz - (lodCache._rbShZ ?? 1e9))) > 32)
+      || REAL_BLDG.length !== (lodCache._rbShN ?? 0)
+    )) {
+      lodCache._rbShLean = gtaShLean;
+      lodCache._rbFar = gtaPerf?.far ?? 0;
+      lodCache._rbShX = sx;
+      lodCache._rbShZ = sz;
+      lodCache._rbShN = REAL_BLDG.length;
+      const shLim = gtaPerf ? Math.max(170, (gtaPerf.shadowSpan || 260) * 0.85) : 270;
+      const visLim = gtaPerf ? ((gtaPerf.far || 760) + 160) : 0;
+      for (let i = 0; i < REAL_BLDG.length; i++) {
+        const m = REAL_BLDG[i];
+        if (!m) continue;
+        let wantSh = true;
+        let wantVis = baseVis;
+        if (gtaShLean) {
+          const ud = m.userData;
+          const bs = m.geometry?.boundingSphere;
+          const cx = Number.isFinite(ud?._cx) ? ud._cx : (bs ? bs.center.x : NaN);
+          const cz = Number.isFinite(ud?._cz) ? ud._cz : (bs ? bs.center.z : NaN);
+          const rad = Number.isFinite(ud?._r) ? ud._r : (bs ? bs.radius : 180);
+          if (Number.isFinite(cx) && Number.isFinite(cz)) {
+            const dx = cx - sx, dz = cz - sz, d2 = dx * dx + dz * dz;
+            const sLim = shLim + rad;
+            const vLim = visLim + rad;
+            wantSh = d2 <= sLim * sLim;
+            wantVis = baseVis && (d2 <= vLim * vLim);
+          }
+        }
+        if (m.visible !== wantVis) {
+          m.visible = wantVis;
+        }
+        if (m.castShadow !== wantSh) {
+          m.castShadow = wantSh;
+          ctx.state._staticVisDirty = true;
+        }
+      }
+    }
   }
   if (ctx.lotLOD?.update(ppmNow * renderer.getPixelRatio(), pProj > 0)) {
     ctx.state._staticVisDirty = true;
@@ -646,11 +715,17 @@ function tickBody(rafNow) {
       lodCache.mods = MODS.length; lodCache.details = LMK_DETAIL.length;
       window.__modKey = undefined;
       let anyShadowVisChanged = false;
+      const gtaPerfM = (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1) ? ctx.gta.perfPreset : null;
+      const gtaDetMaxR = gtaPerfM?.detailMaxR ? gtaPerfM.detailMaxR : 0;
+      const gtaFarMaxR = gtaPerfM?.far ? (gtaPerfM.far + 110) : 0;
+      const gtaShMaxR = gtaPerfM?.shadowSpan ? (gtaPerfM.shadowSpan * 0.90) : 0;
       for (let i = 0; i < MODS.length; i++) { const m = MODS[i], d = m.userData; const dCam = Math.hypot(d.c[0] - CAM.cur.x, d.c[1] - CAM.cur.z);
         const hideInCel = inCelPre && d.bldgMod;
         const oMaxR = orthoR + d.cell * 0.72;
         const pMaxR = Math.max(oMaxR, vr + d.cell * 0.78 + (d.cell > 500 ? vr * 0.7 : 0));
-        const maxR = THREE.MathUtils.lerp(oMaxR, pMaxR, p2);
+        let maxR = THREE.MathUtils.lerp(oMaxR, pMaxR, p2);
+        if (gtaDetMaxR > 0 && d.minZ > 0.2) maxR = Math.min(maxR, gtaDetMaxR + d.cell * 0.52);
+        else if (gtaFarMaxR > 0) maxR = Math.min(maxR, gtaFarMaxR + d.cell * 0.60);
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25);
         const prevVis = m.visible, prevCast = m.castShadow;
         /* Align CPU visibility strictly below GPU modFadeV's zero-floor (0.82*minZ):
@@ -659,14 +734,16 @@ function tickBody(rafNow) {
         m.visible = vis;
         if (d.cast !== undefined) {
           const castOn = prevCast ? (ppmNow > d.castZ * 0.80) : (ppmNow > d.castZ * 0.96);
-          m.castShadow = vis && d.cast && castOn && (!d.closeCast || dCam < closeR + d.cell * 0.55);
+          const shDistOk = gtaShMaxR > 0 ? (dCam < gtaShMaxR + d.cell * 0.55) : (!d.closeCast || dCam < closeR + d.cell * 0.55);
+          m.castShadow = vis && d.cast && castOn && shDistOk;
         }
         if ((prevVis && prevCast) !== (m.visible && m.castShadow)) anyShadowVisChanged = true; }
       const aqDetMul = AQ.lvl >= 2 ? 1.75 : AQ.lvl >= 1 ? 1.35 : 1.0;
       for (let i = 0; i < LMK_DETAIL.length; i++) {
         const d = LMK_DETAIL[i], m = d.m, dCam = Math.hypot(d.cx - CAM.cur.x, d.cz - CAM.cur.z);
         const padR = d.cellR || 520;
-        const maxR = THREE.MathUtils.lerp(orthoR + padR, vr + padR + 40, p2);
+        let maxR = THREE.MathUtils.lerp(orthoR + padR, vr + padR + 40, p2);
+        if (gtaDetMaxR > 0) maxR = Math.min(maxR, gtaDetMaxR + Math.min(padR, 180));
         const pMin = d.minZ * (GPU.tier ? 1 : 1.25) * aqDetMul;
         const prevVis = m.visible, prevCast = m.castShadow;
         const vis = !inCelPre && (prevVis ? (ppmNow > pMin * 0.84 && dCam < maxR * 1.12) : (ppmNow > pMin * 0.96 && dCam < maxR));
@@ -725,7 +802,8 @@ function tickBody(rafNow) {
   else if (z <= 0.80) pedTier = z < 0.55 ? 0 : 1;
   _sim.pedTier = pedTier;
   // The human integrator accepts at most 100 ms. Zoom only affects presentation.
-  const pedStep = AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20);
+  const _gtaPerfSim = Boolean(ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1);
+  const pedStep = _gtaPerfSim ? (1 / 8) : AQ.cpuLvl >= 2 ? (1 / 12) : (AQ.cpuLvl >= 1 || MOBILE) ? (1 / 15) : (1 / 20);
   const prevPedStep = _sim.pedStep || pedStep;
   if (Math.abs(pedStep - prevPedStep) > 1e-6) {
     _sim.pedAcc = Math.min(pedStep, Math.max(0, _sim.pedAcc) * (pedStep / prevPedStep));
@@ -736,7 +814,7 @@ function tickBody(rafNow) {
   if (ctx.stepTraffic && (!_loaderOccludedSim || !_sim.trInit)) {
     /* Hysteresis around overview 5 Hz boundary prevents cadence thrashing during continuous zoom across ppm=0.9! */
     _sim.trOverview = _sim.trOverview ? (ppmNow < 1.02) : (ppmNow < 0.85);
-    const trStep = _sim.trOverview ? (1 / 5) : AQ.cpuLvl >= 2 ? (1 / 15) : MOBILE ? (1 / 20) : (1 / 30);
+    const trStep = _sim.trOverview ? (1 / 5) : _gtaPerfSim ? (1 / 12) : AQ.cpuLvl >= 2 ? (1 / 15) : MOBILE ? (1 / 20) : (1 / 30);
     _sim.trAcc = Math.min(_sim.trAcc + dt, trStep * 2);
     const trDeferZoom = _fastZoom && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.65;
     const trYieldToPed = (_pedStarved && _sim.trInit && dt > 0 && _sim.trAcc < trStep * 1.85) || trDeferZoom;
@@ -751,7 +829,7 @@ function tickBody(rafNow) {
     if (ctx.interpolateTraffic) {
       const trAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.trAcc / trStep));
       // At wide macro overview (zoom < 0.48, cars < 1.5 px), amortize 5,000+ vehicle matrix rebuilds to ~20 Hz (zero visible difference, huge CPU win!)
-      const trInterpDue = _heavySimRan || (_sim.trOverview && z < 0.48 ? (ctx.state.frame % 3 === 0) : (AQ.cpuLvl >= 2 && z < 1.35 ? ((ctx.state.frame & 1) === 0) : true));
+      const trInterpDue = _heavySimRan || (_sim.trOverview && z < 0.48 ? (ctx.state.frame % 3 === 0) : ((_gtaPerfSim || (AQ.cpuLvl >= 2 && z < 1.35)) ? ((ctx.state.frame & 1) === 0) : true));
       if (trInterpDue) {
         ctx.interpolateTraffic(trAlpha);
       }
@@ -764,9 +842,10 @@ function tickBody(rafNow) {
     // Never advance a trip just because the camera jumped.
     const pedDue = !_sim.pedInit || dt === 0 || _sim.pedAcc >= pedStep - 0.001;
     const pedAtEnd = (_sim.pedAlpha || 0) >= 0.999;
-    const pedAllowDefer = AQ.cpuLvl >= 1 || MOBILE || !ctx.pedMesh?.visible || pedTier < 2;
+    const pedAllowDefer = _gtaPerfSim || AQ.cpuLvl >= 1 || MOBILE || !ctx.pedMesh?.visible || pedTier < 2;
     const pedDeferZoom = _fastZoom && _sim.pedInit && dt > 0 && !_pedStarved && !pedAtEnd && pedAllowDefer;
     const pedEligible = !_sim.pedInit || dt === 0 || _pedStarved || (pedDue && !pedDeferZoom && (!pedAllowDefer || !_heavySimRan || pedAtEnd));
+    let _pedSteppedNow = false;
     if (pedEligible) {
       const sDt = dt === 0 ? 0 : pedStep;
       if (dt > 0) _sim.pedAcc = Math.max(0, _sim.pedAcc - pedStep);
@@ -774,12 +853,15 @@ function tickBody(rafNow) {
       _sim.pedInit = true;
       _sim.pedAlpha = 0;
       ctx.stepPeds(sDt);
+      _pedSteppedNow = true;
     }
     if (ctx.pedMesh?.visible && ctx.interpolatePeds) {
-      const rawPedAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.pedAcc / pedStep));
-      const pedAlpha = Math.max(_sim.pedAlpha || 0, rawPedAlpha);
-      _sim.pedAlpha = pedAlpha;
-      ctx.interpolatePeds(pedAlpha);
+      if (_pedSteppedNow || !_gtaPerfSim || ((ctx.state.frame & 1) === 1)) {
+        const rawPedAlpha = dt === 0 ? 1.0 : Math.max(0, Math.min(1, _sim.pedAcc / pedStep));
+        const pedAlpha = Math.max(_sim.pedAlpha || 0, rawPedAlpha);
+        _sim.pedAlpha = pedAlpha;
+        ctx.interpolatePeds(pedAlpha);
+      }
     } else {
       if (ctx.umbMesh) ctx.umbMesh.visible = false;
       if (ctx.pedMesoMesh) { ctx.pedMesoMesh.visible = false; ctx.pedMesoMesh.count = 0; }
@@ -799,11 +881,11 @@ function tickBody(rafNow) {
   }
   /* Run lightweight trains & aircraft/boats every rendered frame (dt) so movers stay buttery smooth at 60 Hz during pan/zoom! */
   if (ctx.stepTrain && !_loaderOccludedSim) {
-    ctx.stepTrain(dt);
+    if (!_gtaPerfSim || (ctx.state.frame & 1) === 0) ctx.stepTrain(_gtaPerfSim ? dt * 2 : dt);
   }
   if (!fullCel && !_loaderOccludedSim) {
-    const livStep = 0.048;
-    _sim.livAcc = Math.min(_sim.livAcc + dt, 0.12);
+    const livStep = _gtaPerfSim ? 0.10 : 0.048;
+    _sim.livAcc = Math.min(_sim.livAcc + dt, 0.18);
     if (dt === 0 || _sim.livAcc >= livStep) {
       const sDt = dt === 0 ? 0 : livStep;
       _sim.livAcc = dt === 0 ? 0 : Math.max(0, _sim.livAcc - livStep);
@@ -819,8 +901,8 @@ function tickBody(rafNow) {
     if (!_sim.airInit || inCelPre !== _lastInCelVis || dt === 0) {
       _sim.airInit = true;
       stepAirAndWater(0, t);
-    } else {
-      stepAirAndWater(dt, t);
+    } else if (!_gtaPerfSim || (ctx.state.frame & 1) === 0) {
+      stepAirAndWater(_gtaPerfSim ? dt * 2 : dt, t);
     }
     _airHiddenInCel = false;
   } else if (fullCel && !_airHiddenInCel) { stepAirAndWater(0, t); _airHiddenInCel = true; }
@@ -833,16 +915,18 @@ function tickBody(rafNow) {
   _sim.bgDt[bgS] = 0;
   if (bgS === 0) { ctx.stepBirds?.(bgStepDt, t); }
   else if (bgS === 1) { ctx.stepFlags?.(t, bgStepDt); }
-  else { stepWind(bgStepDt, t); }
+  else if (!_gtaPerfSim) { stepWind(bgStepDt, t); }
+  else if (ribMesh) { ribMesh.visible = false; }
   /* Sync 3D APILL heads EVERY frame (dirty-flagged inside apill-system.js -> 0 GPU uploads on steady frames, 0-frame lag on phase change!) */
   ctx.updateSignals?.();
-  U.uHazeT.value = t * 0.02; stepSnake(dt, t);
+  U.uHazeT.value = t * 0.02;
+  if (!_gtaPerfSim) stepSnake(dt, t);
   if (BEACON.m) { const n = U.uNight.value, on = (t % 1.2) < 0.18; BEACON.m.visible = n > 0.3 || ENV.rainT > 0.5; BEACON.m.material.color.setRGB(on ? 1 : 0.25, on ? 0.16 : 0.03, on ? 0.1 : 0.02).multiplyScalar(on ? 3 : 1); }
   /* [STYLE 02 GOLDEN DECK + CUMULONIMBUS STORM + WIND-COUPLED DRIFT/SHEAR + METEOROLOGICAL EVAPORATION]:
      - Laju & shear awan terhubung ke angin diurnal Jakarta (U.uWind.z) × CLOUD_P.windSpeed lewat kurva kompresi non-linear
        (tenang ~0.7 m/s di subuh -> angin laut ~1.8 m/s siang -> mantap ~3.0 m/s saat hujan/badai; noise internal tetap terkendali!)
      - Siklus hidup penuh: condensing -> mature -> dissipating (density menipis + erosi tepi) -> respawn upwind tanpa pop! */
-  const _skipCloudCpu = z > 3.35 && (ENV.rainT || 0) < 0.01 && (ENV.stormT || 0) < 0.01 && CL_PTR.w < 0.01;
+  const _skipCloudCpu = (ctx.gta?.active && ctx.gta.perfPreset?.noVolClouds) || (z > 3.35 && (ENV.rainT || 0) < 0.01 && (ENV.stormT || 0) < 0.01 && CL_PTR.w < 0.01);
   _cloudSkipDt += dt;
   if (!_skipCloudCpu || (ctx.state.frame % 15 === 0)) {
     const dt = Math.min(0.25, _cloudSkipDt); _cloudSkipDt = 0;
@@ -1220,8 +1304,8 @@ function tickBody(rafNow) {
     U.uClPtrRad.value = (0.80 + P.pointerSize * 0.60 * CL_PTR.w) * 7.6;
   }
 
-  // sapuan angin kursor (pohon, rumput, air, pita angin pendek)
-  stepSweep(dt, t, vh, z);
+  // sapuan angin kursor (pohon, rumput, air, pita angin pendek — skip diorama cursor sweep in GTA mode!)
+  if (!_gtaPerfSim) stepSweep(dt, t, vh, z);
   // Audio engine owns its own frame-rate-independent ~28 Hz spatial control & ~6.5 Hz environment scan schedulers
   ctx.audio?.step?.(dt, t);
   pm('birds/flags/wind/clouds/mouse');
@@ -1253,7 +1337,7 @@ function tickBody(rafNow) {
     cloudVeilMesh.visible = !inCel && !gtaSkipClouds && cloudVeilU.uVeilK.value > 0.02;
     // High-altitude (2500m) contrails are above the Ortho street-zoom view volume; disable when clouds & sky veil are gone
     // so street zoom avoids running a full-screen cloudOvlPass + extra RGBA16F framebuffer copy!
-    if (contrailMesh) contrailMesh.visible = !inCel && contrailMesh.visible && (cloudMesh.visible || cloudVeilMesh.visible || pProj > 0.12);
+    if (contrailMesh) contrailMesh.visible = !inCel && !gtaSkipClouds && contrailMesh.visible && (cloudMesh.visible || cloudVeilMesh.visible || pProj > 0.12);
     cloudOvlPass.enabled = cloudMesh.visible || cloudVeilMesh.visible || contrailMesh.visible || rain.visible || boltMesh.visible || flashBeam.visible;
     if (!cloudOvlPass.enabled && GRADE?.uniforms?.uFuseCloud) GRADE.uniforms.uFuseCloud.value = 0;
     if (ctx.steamMesh) ctx.steamMesh.visible = !inCel && U.uSteam.value > 0.015;
@@ -1300,7 +1384,9 @@ function tickBody(rafNow) {
     const _pumpBudget = Math.min(_remB, AQ.cpuLvl >= 2 ? 0.6 : AQ.cpuLvl >= 1 ? 1.1 : 1.6);
     if (_pumpBudget >= 0.35) {
       const _tp0 = performance.now();
-      const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget, ctx.citywide ? U.uCullR.value : Infinity);
+      const _gtaPumpR = (ctx.gta?.active && ctx.gta.perfPreset && ctx.gta.perfPreset.level <= 1 && ctx.gta.perfPreset.far > 0)
+        ? (ctx.gta.perfPreset.far + 260) : (ctx.citywide ? U.uCullR.value : Infinity);
+      const _pumped = ctx.tileStream.pump(CAM.cur.x, CAM.cur.z, _pumpBudget, _gtaPumpR);
       if (typeof ctx.state._frameStreamBudgetMs === 'number') {
         ctx.state._frameStreamBudgetMs = Math.max(0, ctx.state._frameStreamBudgetMs - (performance.now() - _tp0));
       }
@@ -1578,7 +1664,8 @@ function tickBody(rafNow) {
     const gtaoActive = !gtaNoPostAO && Boolean(gtao?.enabled);
     const sscsZoomK = THREE.MathUtils.smoothstep(z, 1.04, 1.42);
     const sscsWant = (!gtaNoPostAO && AQ.lvl < 2 && GPU.tier > 0 && U.uCel.value < 0.99 && !CFG.fastMobile && (ctx.state.__warming || __liveF > 3)) ? sscsZoomK : 0;
-    _sscsSmooth += (sscsWant - _sscsSmooth) * (REDUCED || ctx.state.__warming ? 1 : (1 - Math.exp(-8 * dt)));
+    if (gtaNoPostAO) _sscsSmooth = 0;
+    else _sscsSmooth += (sscsWant - _sscsSmooth) * (REDUCED || ctx.state.__warming ? 1 : (1 - Math.exp(-8 * dt)));
     if (_sscsSmooth < 0.004) _sscsSmooth = 0;
     const sscsDetail = _sscsSmooth > 0.004;
     _sscsWasOn = sscsDetail;
@@ -1621,7 +1708,7 @@ function tickBody(rafNow) {
     if (!_nativeExcl) composer.render();
     if (!ctx.state.__warming) ctx.tryPresent?.();
     if (ctx.state.presentationReady) ctx.state.presentedFrame = ctx.state.frame;
-    if (!ctx.state.__warming) {
+    if (!ctx.state.__warming && !ctx.gta?.active) {
       ctx.renderHudLiquid?.();
       ctx.renderHudCurve?.();
     }

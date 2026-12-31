@@ -119,6 +119,10 @@ export function createPedestrianSystem(ctx, deps) {
     mobility.prepareArrivals(PEDS);
     // Rotate first access to the finite A* budget without reordering citizen IDs.
     const first = (_simTick * 37) % Math.max(1,PEDS.length);
+    const gtaPedFarR = (ctx.gta?.active && ctx.gta.perfPreset?.pedMaxR > 0) ? (ctx.gta.perfPreset.pedMaxR + 40) : 0;
+    const gtaPedFarR2 = gtaPedFarR * gtaPedFarR;
+    const gtaCamX = ctx.CAM?.cur?.x ?? 0;
+    const gtaCamZ = ctx.CAM?.cur?.z ?? 0;
     for (let i = 0; i < PEDS.length; i++) {
       const h = PEDS[(first+i)%PEDS.length];
       if (!h) continue;
@@ -132,9 +136,15 @@ export function createPedestrianSystem(ctx, deps) {
       }
       h._portalTransitionTick = false;
       if (h.st === ST_INDOOR) {
+        indoorCnt++;
+        if (gtaPedFarR2 > 0 && !hasCityDis && ((h.x - gtaCamX) ** 2 + (h.z - gtaCamZ) ** 2) > gtaPedFarR2) {
+          h.stT -= tickDt;
+          if (((_simTick + h.id) & 3) !== 0 && h.stT > 0) continue;
+        }
         h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z;
-        stepCitizenNeeds(h, tickDt, hourNow); indoorCnt++; h.stT -= tickDt; wCtx?.sampleHazard?.(h.x, h.y, h.z, _hazTmp);
-        const hzIn = _hazTmp.mmi >= 4.2 || _hazTmp.groundPga >= 0.10 || _hazTmp.fireHeat >= 0.28 || _hazTmp.overpressure >= 0.18 || !!ctx.disaster?.quake?.main?.shaking || h.insideAff?.destroyed || h.insideAff?.burning || h.insideAff?.contaminated;
+        stepCitizenNeeds(h, tickDt, hourNow); h.stT -= tickDt;
+        if (hasCityDis) wCtx?.sampleHazard?.(h.x, h.y, h.z, _hazTmp);
+        const hzIn = hasCityDis && (_hazTmp.mmi >= 4.2 || _hazTmp.groundPga >= 0.10 || _hazTmp.fireHeat >= 0.28 || _hazTmp.overpressure >= 0.18 || !!ctx.disaster?.quake?.main?.shaking || h.insideAff?.destroyed || h.insideAff?.burning || h.insideAff?.contaminated);
         const forceEvac = hzIn && (h.stT > 0.35 ? (h.stT = Math.min(h.stT, 0.25 * ((h.id % 6) + 1)), false) : true);
         if ((h.stT <= 0 || forceEvac) && activities.exitBuildingPortal(h, simT)) {
           if (hzIn) { stats.indoorEvacuations++; evaluateCitizenDisasterReaction(h, _hazTmp, ctx, tickDt, _disOut); if (!intentPlanner.assignDisasterEvacuationGoal(h, _disOut, simT)) { h.intentKind = INTENT_EVACUATE; h.goalType = 'evacuate'; h.wpLen = 0; h.wpIdx = 0; h.needsReplan = false; } }
@@ -144,8 +154,13 @@ export function createPedestrianSystem(ctx, deps) {
         continue;
       }
       if (h.st === ST_IN_VEHICLE) {
+        indoorCnt++;
+        if (gtaPedFarR2 > 0 && !hasCityDis && h.railTrainId == null && h.busId == null && h.drivenVehUid < 0 && ((h.x - gtaCamX) ** 2 + (h.z - gtaCamZ) ** 2) > gtaPedFarR2) {
+          h.stT -= tickDt;
+          if (h.stT > 0 && ((_simTick + h.id) & 3) !== 0) continue;
+        }
         h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z;
-        stepCitizenNeeds(h, tickDt, hourNow); indoorCnt++;
+        stepCitizenNeeds(h, tickDt, hourNow);
         if (h.railTrainId != null || h.busId != null) {
           if (mobility.stepRider(h, tickDt)) _tryAssign(h);
         } else if (h.drivenVehUid >= 0) mobility.stepDriver(h);
@@ -156,7 +171,15 @@ export function createPedestrianSystem(ctx, deps) {
         population.publishPose(h);
         continue;
       }
-      const subTick = h.st === ST_SEATED ? 0 : stepCadence(h, _simTick, tickDt, isMacroCruise(h, hasCityDis));
+      const gtaFarOff = gtaPedFarR2 > 0 && !hasCityDis && ((h.x - gtaCamX) ** 2 + (h.z - gtaCamZ) ** 2) > gtaPedFarR2;
+      if (gtaFarOff && h.st !== ST_SEATED && ((_simTick + h.id) & 7) !== 0) {
+        outdoorCnt++;
+        h.prevX = h.x; h.prevY = h.y; h.prevZ = h.z;
+        h.x += (h.vx || 0) * tickDt;
+        h.z += (h.vz || 0) * tickDt;
+        continue;
+      }
+      const subTick = h.st === ST_SEATED ? 0 : stepCadence(h, _simTick, tickDt, gtaFarOff || isMacroCruise(h, hasCityDis));
       if (subTick) {
         outdoorCnt++;
         if (h.st === ST_CROSS_ROAD || h.st === ST_WALK_SURFACE) crossings.occupy(h.x,h.z,h.y);

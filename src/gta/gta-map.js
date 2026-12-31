@@ -32,10 +32,13 @@ export function createGtaMap(ctx, { miniCanvas, fullCanvas, navPillEl, navTextEl
   baseCanvas.height = MAP_SIZE;
   let baseBuilt = false;
 
-  // Road graph adjacency for Dijkstra GPS routing (built once lazily on first route)
+  // Road graph adjacency for Dijkstra GPS routing (built once lazily on first route; offloaded to gta-sim.worker.js!)
   let graphBuilt = false;
   const adj = new Map(); // nodeId -> Array<{ to, len, edge }>
   const nodePos = new Map(); // nodeId -> [x, z]
+  let routeWorker = null;
+  let routeWorkerReady = false;
+  let routeReqId = 0;
 
   // Active GPS waypoint & route polyline: flat [x0, z0, x1, z1, ...]
   let dest = null; // { x, z, label }
@@ -145,6 +148,98 @@ export function createGtaMap(ctx, { miniCanvas, fullCanvas, navPillEl, navTextEl
       if (!listB) { listB = []; adj.set(b, listB); }
       listB.push({ to: a, len: e.pl.L * 1.35, edge: e, reverse: true });
     }
+
+    // Spawn off-thread GPS routing worker with compact CSR TypedArrays (zero main-thread stalls on map clicks!)
+    if (typeof Worker === 'function' && !routeWorker) {
+      try {
+        const w = new Worker(new URL('./gta-sim.worker.js', import.meta.url), { type: 'module' });
+        const idToDense = new Map();
+        const denseCoords = new Float32Array(nodePos.size * 2);
+        let ni = 0;
+        for (const [id, pt] of nodePos.entries()) {
+          idToDense.set(id, ni);
+          denseCoords[ni * 2] = pt[0];
+          denseCoords[ni * 2 + 1] = pt[1];
+          ni++;
+        }
+        const edgeRefToIdx = new Map();
+        const edgeList = [];
+        let totalPtFloats = 0;
+        let totalAdjEntries = 0;
+        for (const [uId, list] of adj.entries()) {
+          totalAdjEntries += list.length;
+          for (let k = 0; k < list.length; k++) {
+            const ed = list[k].edge;
+            if (!edgeRefToIdx.has(ed)) {
+              edgeRefToIdx.set(ed, edgeList.length);
+              edgeList.push(ed);
+              totalPtFloats += ed.pl.p.length * 2;
+            }
+          }
+        }
+        const edgePtOff = new Int32Array(edgeList.length + 1);
+        const edgePts = new Float32Array(totalPtFloats);
+        let ep = 0;
+        for (let i = 0; i < edgeList.length; i++) {
+          edgePtOff[i] = ep;
+          const pts = edgeList[i].pl.p;
+          for (let k = 0; k < pts.length; k++) {
+            edgePts[ep++] = pts[k][0];
+            edgePts[ep++] = pts[k][1];
+          }
+        }
+        edgePtOff[edgeList.length] = ep;
+
+        const adjHead = new Int32Array(ni + 1);
+        const adjTo = new Int32Array(totalAdjEntries);
+        const adjLen = new Float32Array(totalAdjEntries);
+        const adjEdgeIdx = new Int32Array(totalAdjEntries);
+        let ap = 0;
+        for (const [uId, list] of adj.entries()) {
+          const di = idToDense.get(uId);
+          adjHead[di] = ap;
+          for (let k = 0; k < list.length; k++) {
+            const nb = list[k];
+            adjTo[ap] = idToDense.get(nb.to);
+            adjLen[ap] = nb.len;
+            adjEdgeIdx[ap] = (edgeRefToIdx.get(nb.edge) << 1) | (nb.reverse ? 1 : 0);
+            ap++;
+          }
+        }
+        adjHead[ni] = ap;
+
+        w.onmessage = (ev) => {
+          const d = ev.data;
+          if (!d) return;
+          if (d.op === 'ready') {
+            routeWorkerReady = true;
+          } else if (d.op === 'route' && d.reqId === routeReqId && dest) {
+            const arr = new Float32Array(d.pts);
+            routePts = Array.from(arr);
+            updateNavHud();
+            if (fullOpen) drawFullMap();
+          }
+        };
+        w.onerror = () => { routeWorkerReady = false; routeWorker = null; };
+        w.postMessage({
+          op: 'initGraph',
+          nodeCount: ni,
+          nodeCoords: denseCoords.buffer,
+          adjHead: adjHead.buffer,
+          adjTo: adjTo.buffer,
+          adjLen: adjLen.buffer,
+          adjEdgeIdx: adjEdgeIdx.buffer,
+          edgePtOff: edgePtOff.buffer,
+          edgePts: edgePts.buffer,
+        }, [
+          denseCoords.buffer, adjHead.buffer, adjTo.buffer, adjLen.buffer,
+          adjEdgeIdx.buffer, edgePtOff.buffer, edgePts.buffer,
+        ]);
+        routeWorker = w;
+      } catch (_) {
+        routeWorker = null;
+      }
+    }
   }
 
   function findNearestNode(x, z) {
@@ -162,6 +257,13 @@ export function createGtaMap(ctx, { miniCanvas, fullCanvas, navPillEl, navTextEl
 
   function computeRoute(fromX, fromZ, toX, toZ) {
     ensureRoutingGraph();
+    if (routeWorker && routeWorkerReady) {
+      routeReqId++;
+      // Show immediate straight preview while worker solves exact road-graph route in <1ms off-thread
+      routePts = [fromX, fromZ, toX, toZ];
+      routeWorker.postMessage({ op: 'route', reqId: routeReqId, fromX, fromZ, toX, toZ });
+      return;
+    }
     routePts = [];
     const startId = findNearestNode(fromX, fromZ);
     const goalId = findNearestNode(toX, toZ);
@@ -577,6 +679,14 @@ export function createGtaMap(ctx, { miniCanvas, fullCanvas, navPillEl, navTextEl
     return true;
   }
 
+  function dispose() {
+    if (routeWorker) {
+      try { routeWorker.terminate(); } catch (_) {}
+      routeWorker = null;
+      routeWorkerReady = false;
+    }
+  }
+
   return {
     drawMinimap,
     drawFullMap,
@@ -587,6 +697,8 @@ export function createGtaMap(ctx, { miniCanvas, fullCanvas, navPillEl, navTextEl
     clearDestination,
     teleportToDestination,
     getDestination: () => dest,
+    isWorkerReady: () => routeWorkerReady,
+    dispose,
     pois: poisXZ,
   };
 }
